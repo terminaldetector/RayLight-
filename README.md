@@ -1,8 +1,14 @@
 # Half-Life: Abaddon
 
-## Бета для Garry’s Mod · Пространственный полигон и бой с Hopper
+## Бета для Garry’s Mod · Рой и бронедрон
 
-**[Скачать полный Windows-пакет с установщиком](https://github.com/terminaldetector/RayLight-/releases/download/abaddon-2026-11-29-encounters/Half-Life-Abaddon-Full-Windows.zip)** · [Только аддон GMod](https://github.com/terminaldetector/RayLight-/releases/download/abaddon-2026-11-29-encounters/Abaddon-Spider-GMod.zip)
+**[Скачать полный Windows-пакет с установщиком](https://github.com/terminaldetector/RayLight-/releases/download/abaddon-2026-11-29-sixdof/Half-Life-Abaddon-Full-Windows.zip)** · [Только аддон GMod](https://github.com/terminaldetector/RayLight-/releases/download/abaddon-2026-11-29-sixdof/Abaddon-Spider-GMod.zip)
+
+Откройте **Sandbox → gm_flatgrass**, затем **Q → Abaddon → Сцены → Рой и бронедрон**. Бронедрон Альянса вступает в бой с грависканером, штурмовиком, артиллерией и перехватчиком. Ромбами отмечены направления следующей волны. Для уклонения удерживайте направление и нажмите **X**. После очереди оружию босса нужно время на восстановление. [Запись боя в GMod](https://github.com/terminaldetector/RayLight-/releases/download/abaddon-2026-11-29-sixdof/sixdof_gm_flatgrass.dem) · [Установка и запуск сцены](DRMD-6DOF/INSTALL_RU.md#игровые-сцены-беты)
+
+Перехватчики заходят с разных высот, штурмовики могут разорвать контакт переворотом, а рой распределяет очередность опасных атак. У Дугового штурмовика перегрев открывает серию колец с разрывом и залпы ярусами. На реакторе можно сорвать подготовку выстрела, если вовремя нанести урон открытому ядру. У наземного Hopper сохраняется режим оригинального боя Granada. [Исходная передача второго агента](https://github.com/terminaldetector/RayLight-/blob/b70d08b11539715e48fc19a00d4ec4ba224eb19e/handoff/agent2-2026-11-23/03_GAMEPLAY_AI_MENU_RU.md) · [Запись проверки Hopper и пауков](DRMD-6DOF/captures/boss_tactics_flatgrass.dem)
+
+## Пространственный полигон и Hopper
 
 В **Пространственном полигоне** на карте `d6_relay_vault` сканер входит в настенные ворота и выходит из потолка. Через проём можно вести огонь. Выстрел по панели меняет направление падения ящиков, а паук продолжает держаться за опору и может перебраться с потолка на стену. В лаунчере выберите **Арена — Relay Vault**, затем в игре **Q → Abaddon → Сцены → Пространственный полигон**. [Запись полигона для GMod](DRMD-6DOF/captures/encounters_d6_relay_vault.dem) · [Управление поверхностью и гравитацией](DRMD-6DOF/SPATIAL_RU.md)
 
@@ -34,4 +40,4 @@
 
 **Q → Abaddon → Вид оружия** открывает настройки кабины. Здесь можно скрыть орудия, раздвинуть боковые, настроить высоту боковых, верхнего и нижнего креплений или вернуть стандартный вид. Нижнее крепление по умолчанию сохраняет прежнюю высоту.
 
-Полный пакет содержит аддон, редактор оружия, записи боёв, редактируемые модели Blender и отдельный архив Native Flight Lab для Source SDK Base 2013 Singleplayer. Hopper входит в версию для GMod. [Инструкция и просмотр записи](DRMD-6DOF/INSTALL_RU.md#hopper-v1-на-открытой-карте) · [Модель и анимации](DRMD-6DOF/art/hopper/README.md) · [Все файлы выпуска](https://github.com/terminaldetector/RayLight-/releases/tag/abaddon-2026-11-29-encounters)
+Полный пакет содержит аддон, редактор оружия, записи боёв, редактируемые модели Blender и отдельный архив Native Flight Lab для Source SDK Base 2013 Singleplayer. Hopper входит в версию для GMod. [Инструкция и просмотр записи](DRMD-6DOF/INSTALL_RU.md#hopper-v1-на-открытой-карте) · [Модель и анимации](DRMD-6DOF/art/hopper/README.md) · [Все файлы выпуска](https://github.com/terminaldetector/RayLight-/releases/tag/abaddon-2026-11-29-sixdof)

@@ -1,0 +1,16 @@
+Garry's Mod x86-64 dedicated 2026.04.29/24 10215, Sandbox, gm_flatgrass.
+Production scene with scripted 6DOF pilot input and the socket-marked warning protocol. The accompanying demo is a SourceTV recording.
+[D6 SixDOF Scene QA] PASS | production 6DOF scene opens from Sandbox | gm_flatgrass
+[D6 SixDOF Scene QA] PASS | pilot arrives in active 6DOF flight
+[D6 SixDOF Scene QA] PASS | full-sized Enforcer spawns above the pilot
+[D6 SixDOF Scene QA] PASS | Enforcer and four production flying units spawn
+[D6 SixDOF Scene QA] PASS | five drones use distinct slots and elevations in a moving wing | heavy_elite · 462.9 SU height spread
+[D6 SixDOF Scene QA] PASS | SixDOF boss gives a real committed attack warning | columns
+[D6 SixDOF Scene QA] PASS | live input changes the pilot's altitude and firing lane | 122.0 SU rise
+[D6 SixDOF Scene QA] PASS | committed burst keeps its initial aim through the dodge
+[D6 SixDOF Scene QA] PASS | Enforcer launches live projectiles and enters recovery | 6 rounds
+[D6 SixDOF Scene QA] PASS | the escort fires by the next Enforcer turn | 19 rounds
+[D6 SixDOF Scene QA] PASS | the next Enforcer turn changes the attack with real shots | columns → lane · 8 rounds
+[D6 SixDOF Scene QA] PASS | the standard scene startup works again after reset
+[D6 SixDOF Scene QA] PASS | reset removes all scene actors and their live rounds
+[D6 SixDOF Scene QA] COMPLETE | 13 checks | 0 failures
