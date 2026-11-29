@@ -1,18 +1,18 @@
 # Half-Life: Abaddon
 
-## Бета для Garry’s Mod · Паук-турель и автономные саппорты
+## Паук-турель · новые модели для Garry’s Mod
 
-**[Скачать полный Windows-пакет с установщиком](https://github.com/terminaldetector/RayLight-/releases/download/abaddon-2026-11-29-escort/Half-Life-Abaddon-Full-Windows.zip)** · [Только аддон GMod](https://github.com/terminaldetector/RayLight-/releases/download/abaddon-2026-11-29-escort/Abaddon-Spider-GMod.zip)
+![Засадник с зелёной оптикой и Заградитель с голубой оптикой в монтажном отсеке, рендер моделей Blender](DRMD-6DOF/art/spider/spider_reference_pair.jpg)
+
+У Засадника округлый корпус из оливковых бронепанелей и четыре длинные лапы с открытыми штоками. Заградитель держится на шести опорах. Светлые литые рёбра охватывают его корпус, под голубым объективом находятся три раздельных оружейных подвеса. Обе сцены можно открыть в Blender и редактировать по частям. [Модели, риги и материалы](https://github.com/terminaldetector/RayLight-/releases/download/abaddon-2026-11-29-spider-models/Abaddon-Spider-Blender.zip)
+
+**[Скачать полный Windows-пакет с установщиком](https://github.com/terminaldetector/RayLight-/releases/download/abaddon-2026-11-29-spider-models/Half-Life-Abaddon-Full-Windows.zip)** · [Только аддон GMod](https://github.com/terminaldetector/RayLight-/releases/download/abaddon-2026-11-29-spider-models/Abaddon-Spider-GMod.zip)
 
 1. Распакуйте весь Windows-пакет и откройте `AbaddonLauncher.exe` в папке `Half-Life-Abaddon`.
 2. Выберите **Garry’s Mod → Паук-турель — gm_construct → Установить и запустить**. Вы появитесь за управлением компактного Засадника. Если рядом есть свободная площадка, появится противник Альянса. После победы **R** начинает новый поединок.
 3. **WASD** ведёт паука вдоль опоры, в том числе по стене и потолку. Наводите турель мышью, стреляйте **ЛКМ**, выходите из корпуса клавишей **E**. В **Q → Abaddon → Паук** можно выбрать тяжёлого Заградителя или снова войти в Засадника.
 
-В Sandbox раздел **Q → Abaddon → Юниты** позволяет хозяину или администратору арены поставить любого из двух пауков как самостоятельного противника Альянса. У Засадника четыре опоры и зелёная линза. У Заградителя шесть опор, голубая линза и более широкий корпус. [Установка и управление](DRMD-6DOF/INSTALL_RU.md#паук-турель) · [Исходники моделей и анимации](DRMD-6DOF/art/spider/README.md)
-
-| Засадник · четыре опоры | Заградитель · шесть опор |
-|---|---|
-| ![Компактный паук на потолке и на полу, рендер модели в Blender](DRMD-6DOF/art/spider/spider_compact_preview.png) | ![Тяжёлый паук на потолке и на полу, рендер модели в Blender](DRMD-6DOF/art/spider/spider_heavy_preview.png) |
+В Sandbox раздел **Q → Abaddon → Юниты** позволяет хозяину или администратору арены поставить любого из двух пауков как самостоятельного противника Альянса. [Установка и управление](DRMD-6DOF/INSTALL_RU.md#паук-турель) · [Исходники моделей и анимации](DRMD-6DOF/art/spider/README.md)
 
 **Саппорты действуют сами даже при 0/6 ячеек.** На арене они сопровождают игрока пешком, сканер в полёте и пилотируемого паука. Призма стреляет, Створ перехватывает снаряды, Клык преследует врага, Кассета пускает ракеты, а Резонатор сближается для подрыва. Состав тройки меняется в **Q → Abaddon → Саппорты**. Дополнительные реакции можно вызвать своим оружием. [Поведение и усиления](DRMD-6DOF/GRANADA_SUPPORTS_RU.md)
 
@@ -26,4 +26,4 @@
 
 **Q → Abaddon → Вид оружия** открывает настройки кабины. Здесь можно скрыть орудия, раздвинуть боковые, настроить высоту боковых, верхнего и нижнего креплений или вернуть стандартный вид. Нижнее крепление по умолчанию сохраняет прежнюю высоту.
 
-Полный пакет содержит аддон, редактор оружия, записи боёв, редактируемые модели Blender и отдельный архив Native Flight Lab для Source SDK Base 2013 Singleplayer. Hopper входит в версию для GMod. [Инструкция и просмотр записи](DRMD-6DOF/INSTALL_RU.md#hopper-v1-на-открытой-карте) · [Модель и анимации](DRMD-6DOF/art/hopper/README.md) · [Все файлы выпуска](https://github.com/terminaldetector/RayLight-/releases/tag/abaddon-2026-11-29-escort)
+Полный пакет содержит аддон, редактор оружия, записи боёв, редактируемые модели Blender и отдельный архив Native Flight Lab для Source SDK Base 2013 Singleplayer. Hopper входит в версию для GMod. [Инструкция и просмотр записи](DRMD-6DOF/INSTALL_RU.md#hopper-v1-на-открытой-карте) · [Модель и анимации](DRMD-6DOF/art/hopper/README.md) · [Все файлы выпуска](https://github.com/terminaldetector/RayLight-/releases/tag/abaddon-2026-11-29-spider-models)
