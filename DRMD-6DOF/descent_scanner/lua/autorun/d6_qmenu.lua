@@ -73,10 +73,8 @@ hook.Add("PopulateToolMenu", "D6_QMenu", function()
         CmdButton(panel, "Сброс крена (выровнять дрон)", "d6_level")
 
         panel:Help("")
-        panel:Help("Обзор и оружие")
+        panel:Help("Обзор")
         panel:CheckBox("Показывать задний обзор", "d6_rearview")
-        panel:NumSlider("Разведение боковых пушек", "d6_view_mount_spread", 1, 1.5, 3)
-        panel:ControlHelp("1 — прежний вид; 1.125 — стандарт. Прямой вызов оружия и юнитов: Q → Abaddon.")
         panel:Help("Параметры полёта")
 
         if not (D6Menu and D6Menu.Cfg and D6Menu.Settings) then
@@ -116,6 +114,12 @@ hook.Add("PopulateToolMenu", "D6_QMenu", function()
             chat.AddText(Color(255, 150, 80), "[D6] Настройки сброшены.")
         end
     end)
+
+    spawnmenu.AddToolMenuOption(TAB, "Flight", "d6_weapon_display",
+        "Отображение оружия", "", "", function(panel)
+            panel:ClearControls()
+            D6_ViewMounts.AddControls(panel)
+        end)
 
     -- ═════════════════════════════════════════════════════
     -- ЭНЕРГИЯ (бывшая вкладка «ЭНЕРГИЯ» TAB-меню)

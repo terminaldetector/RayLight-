@@ -208,6 +208,16 @@ commands.d6_mine_drop()
 check(requests==4,"one-shot bind invokes same guarded path")
 
 -- All four records retain their own weapon state. Projection follows full roll.
+local viewPrefs = {}
+function CreateClientConVar(name, default, archive, userInfo)
+    local setting = {value = default, archive = archive, userInfo = userInfo}
+    function setting:GetName() return name end
+    function setting:GetDefault() return default end
+    function setting:GetFloat() return tonumber(self.value) end
+    function setting:GetBool() return self:GetFloat() ~= 0 end
+    viewPrefs[name] = setting
+    return setting
+end
 dofile(root .. "d6_view_mounts.lua")
 local inventory,slots={},{}
 for i=1,4 do
@@ -233,6 +243,34 @@ local rotated=D6_ViewMounts.Pose(origin,rolled,3,16/9)
 check(rotated.y==upper.z and rotated.z==0,"upper mount rotates with camera roll")
 local wide=D6_ViewMounts.Pose(origin,angles,3,21/9)
 check(wide.z>0 and wide.z<upper.z,"ultrawide projection brings upper mount inward")
+check(left.y == -20.25 and right.y == 20.25 and left.z == -6 and right.z == -6,
+    "side guns start slightly farther out and down")
+check(upper.z == 14 and lower.z == -12, "top raised and lower kept at the original height")
+local fields, reset = {}, {}
+local form = {
+    CheckBox = function(_, _, name) fields[name] = true end,
+    NumSlider = function(_, _, name) fields[name] = true end,
+    Button = function() return reset end,
+}
+D6_ViewMounts.AddControls(form)
+for name, pref in pairs(viewPrefs) do
+    check(fields[name] and pref.archive and not pref.userInfo, "local persisted option with a control: "..name)
+end
+viewPrefs.d6_view_mount_top_z.value = "19"
+local raised = D6_ViewMounts.Pose(origin, angles, 3, 4/3)
+local stillLow = D6_ViewMounts.Pose(origin, angles, 4, 4/3)
+check(raised.z == 19 and stillLow.z == -12, "adjusting the top leaves the lower mount fixed")
+local customTop = D6_ViewMounts.WorkshopOrigin(origin, angles, 3, 4/3)
+check(customTop.z == 8 and customTop.y == 0, "authored workshop elements receive relative adjustment")
+viewPrefs.d6_view_mount_spread.value = "1.5"
+local customSide = D6_ViewMounts.WorkshopOrigin(origin, angles, 1, 4/3)
+check(customSide.y == -9 and customSide.z == -1, "workshop side inherits only the layout delta")
+viewPrefs.d6_view_mount_show.value = "0"
+check(not D6_ViewMounts.Visible(), "cockpit guns can be hidden")
+function RunConsoleCommand(name, value) viewPrefs[name].value = value end
+reset.DoClick()
+check(D6_ViewMounts.Visible() and viewPrefs.d6_view_mount_top_z:GetFloat()==14
+    and viewPrefs.d6_view_mount_spread:GetFloat()==1.125, "one reset restores the displayed defaults")
 local overrides=D6_ViewMounts.Collect(ply,arsenal,function() return true end)
 check(#overrides==4 and overrides[4].customActive and not overrides[1].customActive,"SCK active override does not discard other mounts")
 print(string.format("PASS: %d mine/input/view contract checks (engine boundary stubs; no graphical playtest).",checks))

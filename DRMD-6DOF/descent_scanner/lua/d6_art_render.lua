@@ -2,8 +2,6 @@ if not CLIENT then return end
 D6_Art = {}
 local A, G = D6_Art, D6_ArtGeometry
 local arsenal = D6_Arsenal
-local viewSpread = CreateClientConVar("d6_view_mount_spread", "1.125", true, false,
-    "Разведение боковых пушек в кабине: 1 — прежний вид, 1.125 — на 12.5% шире.", 1, 1.5)
 local meshCache = {}
 local finishes = {}
 for _, finish in pairs(G.finishes) do
@@ -350,6 +348,7 @@ hook.Add("PostDrawTranslucentRenderables", "D6_ArtViewMount", function(depth, sk
     if not IsValid(ply) or not ply:Alive() or ply:ShouldDrawLocalPlayer() or ply:InVehicle()
     or GetViewEntity() ~= ply then return end
     if ply:GetNWBool("D6On") then
+        if not D6_ViewMounts.Visible() then return end
         local mounts = D6_ViewMounts.Collect(ply, arsenal, hasWorkshop)
         local angles, origin = EyeAngles(), EyePos()
         local drift = ply._D6AngVel or {}
@@ -358,7 +357,7 @@ hook.Add("PostDrawTranslucentRenderables", "D6_ArtViewMount", function(depth, sk
         for _, mount in ipairs(mounts) do
             if not mount.customActive then
                 local position, scale = D6_ViewMounts.Pose(origin, angles, mount.slot,
-                    ScrW()/math.max(ScrH(), 1), (drift.yaw or 0)*0.12, bob, viewSpread:GetFloat())
+                    ScrW()/math.max(ScrH(), 1), (drift.yaw or 0)*0.12, bob)
                 drawMount(mount.item, mount.weapon, position, angles, scale, false, mount.active)
             end
         end

@@ -186,10 +186,13 @@ spawnmenu.AddCreationTab("Abaddon", function()
     end
 
     local settings = vgui.Create("DForm",sheet)
-    settings:SetName("Обзор и положение оружия")
+    settings:SetName("Обзор")
     settings:CheckBox("Показывать задний обзор","d6_rearview")
-    settings:NumSlider("Разведение боковых пушек","d6_view_mount_spread",1,1.5,3)
-    settings:Help("1 — прежнее положение; 1.125 — новый стандарт. Настройки сохраняются на этом компьютере.")
     sheet:AddSheet("Обзор",settings,"icon16/eye.png")
+
+    local weaponView = vgui.Create("DForm", sheet)
+    weaponView:SetName("Отображение оружия в кабине")
+    D6_ViewMounts.AddControls(weaponView)
+    sheet:AddSheet("Вид оружия", weaponView, "icon16/gun.png")
     return sheet
 end,"icon16/controller.png",25,"Оружие, юниты, саппорты и настройки Abaddon")
