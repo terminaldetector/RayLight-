@@ -1,0 +1,712 @@
+{
+  "model": "models/drmd/spider_heavy.mdl",
+  "axes": "+X forward, +Y left, +Z away from the contact surface",
+  "ground_clearance": 52,
+  "bones": [
+    {
+      "name": "root",
+      "parent": null,
+      "world_origin_su": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "name": "body",
+      "parent": "root",
+      "world_origin_su": [
+        0.0,
+        0.0,
+        0.0
+      ]
+    },
+    {
+      "name": "leg_fl_hip",
+      "parent": "body",
+      "world_origin_su": [
+        25.0,
+        22.0,
+        -2.0
+      ]
+    },
+    {
+      "name": "leg_fl_knee",
+      "parent": "leg_fl_hip",
+      "world_origin_su": [
+        63.0,
+        56.0,
+        -5.0
+      ]
+    },
+    {
+      "name": "leg_fl_ankle",
+      "parent": "leg_fl_knee",
+      "world_origin_su": [
+        91.0,
+        83.0,
+        -43.0
+      ]
+    },
+    {
+      "name": "leg_fl_toe",
+      "parent": "leg_fl_ankle",
+      "world_origin_su": [
+        98.0,
+        88.0,
+        -46.0
+      ]
+    },
+    {
+      "name": "leg_fr_hip",
+      "parent": "body",
+      "world_origin_su": [
+        25.0,
+        -22.0,
+        -2.0
+      ]
+    },
+    {
+      "name": "leg_fr_knee",
+      "parent": "leg_fr_hip",
+      "world_origin_su": [
+        63.0,
+        -56.0,
+        -5.0
+      ]
+    },
+    {
+      "name": "leg_fr_ankle",
+      "parent": "leg_fr_knee",
+      "world_origin_su": [
+        91.0,
+        -83.0,
+        -43.0
+      ]
+    },
+    {
+      "name": "leg_fr_toe",
+      "parent": "leg_fr_ankle",
+      "world_origin_su": [
+        98.0,
+        -88.0,
+        -46.0
+      ]
+    },
+    {
+      "name": "leg_ml_hip",
+      "parent": "body",
+      "world_origin_su": [
+        0.0,
+        29.0,
+        0.0
+      ]
+    },
+    {
+      "name": "leg_ml_knee",
+      "parent": "leg_ml_hip",
+      "world_origin_su": [
+        0.0,
+        84.0,
+        -6.0
+      ]
+    },
+    {
+      "name": "leg_ml_ankle",
+      "parent": "leg_ml_knee",
+      "world_origin_su": [
+        0.0,
+        105.0,
+        -43.0
+      ]
+    },
+    {
+      "name": "leg_ml_toe",
+      "parent": "leg_ml_ankle",
+      "world_origin_su": [
+        0.0,
+        109.0,
+        -46.0
+      ]
+    },
+    {
+      "name": "leg_mr_hip",
+      "parent": "body",
+      "world_origin_su": [
+        0.0,
+        -29.0,
+        0.0
+      ]
+    },
+    {
+      "name": "leg_mr_knee",
+      "parent": "leg_mr_hip",
+      "world_origin_su": [
+        0.0,
+        -84.0,
+        -6.0
+      ]
+    },
+    {
+      "name": "leg_mr_ankle",
+      "parent": "leg_mr_knee",
+      "world_origin_su": [
+        0.0,
+        -105.0,
+        -43.0
+      ]
+    },
+    {
+      "name": "leg_mr_toe",
+      "parent": "leg_mr_ankle",
+      "world_origin_su": [
+        0.0,
+        -109.0,
+        -46.0
+      ]
+    },
+    {
+      "name": "leg_rl_hip",
+      "parent": "body",
+      "world_origin_su": [
+        -25.0,
+        22.0,
+        -2.0
+      ]
+    },
+    {
+      "name": "leg_rl_knee",
+      "parent": "leg_rl_hip",
+      "world_origin_su": [
+        -63.0,
+        56.0,
+        -5.0
+      ]
+    },
+    {
+      "name": "leg_rl_ankle",
+      "parent": "leg_rl_knee",
+      "world_origin_su": [
+        -91.0,
+        83.0,
+        -43.0
+      ]
+    },
+    {
+      "name": "leg_rl_toe",
+      "parent": "leg_rl_ankle",
+      "world_origin_su": [
+        -98.0,
+        88.0,
+        -46.0
+      ]
+    },
+    {
+      "name": "leg_rr_hip",
+      "parent": "body",
+      "world_origin_su": [
+        -25.0,
+        -22.0,
+        -2.0
+      ]
+    },
+    {
+      "name": "leg_rr_knee",
+      "parent": "leg_rr_hip",
+      "world_origin_su": [
+        -63.0,
+        -56.0,
+        -5.0
+      ]
+    },
+    {
+      "name": "leg_rr_ankle",
+      "parent": "leg_rr_knee",
+      "world_origin_su": [
+        -91.0,
+        -83.0,
+        -43.0
+      ]
+    },
+    {
+      "name": "leg_rr_toe",
+      "parent": "leg_rr_ankle",
+      "world_origin_su": [
+        -98.0,
+        -88.0,
+        -46.0
+      ]
+    },
+    {
+      "name": "turret_yaw",
+      "parent": "body",
+      "world_origin_su": [
+        7.5,
+        0.0,
+        31.0
+      ]
+    },
+    {
+      "name": "turret_pitch",
+      "parent": "turret_yaw",
+      "world_origin_su": [
+        7.5,
+        0.0,
+        31.0
+      ]
+    },
+    {
+      "name": "weapon_rotor",
+      "parent": "turret_pitch",
+      "world_origin_su": [
+        24.5,
+        0.0,
+        31.0
+      ]
+    },
+    {
+      "name": "turret_l_yaw",
+      "parent": "body",
+      "world_origin_su": [
+        4.0,
+        33.0,
+        22.0
+      ]
+    },
+    {
+      "name": "turret_l_pitch",
+      "parent": "turret_l_yaw",
+      "world_origin_su": [
+        4.0,
+        33.0,
+        22.0
+      ]
+    },
+    {
+      "name": "weapon_l_rotor",
+      "parent": "turret_l_pitch",
+      "world_origin_su": [
+        18.0,
+        33.0,
+        22.0
+      ]
+    },
+    {
+      "name": "turret_r_yaw",
+      "parent": "body",
+      "world_origin_su": [
+        4.0,
+        -33.0,
+        22.0
+      ]
+    },
+    {
+      "name": "turret_r_pitch",
+      "parent": "turret_r_yaw",
+      "world_origin_su": [
+        4.0,
+        -33.0,
+        22.0
+      ]
+    },
+    {
+      "name": "weapon_r_rotor",
+      "parent": "turret_r_pitch",
+      "world_origin_su": [
+        18.0,
+        -33.0,
+        22.0
+      ]
+    }
+  ],
+  "attachments": {
+    "eye": {
+      "bone": "body",
+      "world_origin_su": [
+        31.6,
+        0.0,
+        2.0
+      ]
+    },
+    "muzzle": {
+      "bone": "turret_pitch",
+      "world_origin_su": [
+        51.75,
+        0.0,
+        31.0
+      ]
+    },
+    "muzzle_l": {
+      "bone": "turret_l_pitch",
+      "world_origin_su": [
+        42.25,
+        33.0,
+        22.0
+      ]
+    },
+    "muzzle_r": {
+      "bone": "turret_r_pitch",
+      "world_origin_su": [
+        42.25,
+        -33.0,
+        22.0
+      ]
+    },
+    "foot_fl": {
+      "bone": "leg_fl_toe",
+      "world_origin_su": [
+        98.0,
+        88.0,
+        -52.0
+      ]
+    },
+    "foot_fr": {
+      "bone": "leg_fr_toe",
+      "world_origin_su": [
+        98.0,
+        -88.0,
+        -52.0
+      ]
+    },
+    "foot_ml": {
+      "bone": "leg_ml_toe",
+      "world_origin_su": [
+        0.0,
+        109.0,
+        -52.0
+      ]
+    },
+    "foot_mr": {
+      "bone": "leg_mr_toe",
+      "world_origin_su": [
+        0.0,
+        -109.0,
+        -52.0
+      ]
+    },
+    "foot_rl": {
+      "bone": "leg_rl_toe",
+      "world_origin_su": [
+        -98.0,
+        88.0,
+        -52.0
+      ]
+    },
+    "foot_rr": {
+      "bone": "leg_rr_toe",
+      "world_origin_su": [
+        -98.0,
+        -88.0,
+        -52.0
+      ]
+    }
+  },
+  "contacts": {
+    "fl": {
+      "pivots_su": [
+        [
+          25.0,
+          22.0,
+          -2.0
+        ],
+        [
+          63.0,
+          56.0,
+          -5.0
+        ],
+        [
+          91.0,
+          83.0,
+          -43.0
+        ],
+        [
+          98.0,
+          88.0,
+          -46.0
+        ]
+      ],
+      "upper_length_su": 51.078371,
+      "lower_length_su": 54.378304
+    },
+    "fr": {
+      "pivots_su": [
+        [
+          25.0,
+          -22.0,
+          -2.0
+        ],
+        [
+          63.0,
+          -56.0,
+          -5.0
+        ],
+        [
+          91.0,
+          -83.0,
+          -43.0
+        ],
+        [
+          98.0,
+          -88.0,
+          -46.0
+        ]
+      ],
+      "upper_length_su": 51.078371,
+      "lower_length_su": 54.378304
+    },
+    "ml": {
+      "pivots_su": [
+        [
+          0.0,
+          29.0,
+          0.0
+        ],
+        [
+          0.0,
+          84.0,
+          -6.0
+        ],
+        [
+          0.0,
+          105.0,
+          -43.0
+        ],
+        [
+          0.0,
+          109.0,
+          -46.0
+        ]
+      ],
+      "upper_length_su": 55.326305,
+      "lower_length_su": 42.544095
+    },
+    "mr": {
+      "pivots_su": [
+        [
+          0.0,
+          -29.0,
+          0.0
+        ],
+        [
+          0.0,
+          -84.0,
+          -6.0
+        ],
+        [
+          0.0,
+          -105.0,
+          -43.0
+        ],
+        [
+          0.0,
+          -109.0,
+          -46.0
+        ]
+      ],
+      "upper_length_su": 55.326305,
+      "lower_length_su": 42.544095
+    },
+    "rl": {
+      "pivots_su": [
+        [
+          -25.0,
+          22.0,
+          -2.0
+        ],
+        [
+          -63.0,
+          56.0,
+          -5.0
+        ],
+        [
+          -91.0,
+          83.0,
+          -43.0
+        ],
+        [
+          -98.0,
+          88.0,
+          -46.0
+        ]
+      ],
+      "upper_length_su": 51.078371,
+      "lower_length_su": 54.378304
+    },
+    "rr": {
+      "pivots_su": [
+        [
+          -25.0,
+          -22.0,
+          -2.0
+        ],
+        [
+          -63.0,
+          -56.0,
+          -5.0
+        ],
+        [
+          -91.0,
+          -83.0,
+          -43.0
+        ],
+        [
+          -98.0,
+          -88.0,
+          -46.0
+        ]
+      ],
+      "upper_length_su": 51.078371,
+      "lower_length_su": 54.378304
+    }
+  },
+  "sequences": {
+    "idle_attach": {
+      "frames": 37,
+      "fps": 30,
+      "loop": true
+    },
+    "crawl": {
+      "frames": 31,
+      "fps": 30,
+      "loop": true
+    },
+    "transfer": {
+      "frames": 18,
+      "fps": 30,
+      "loop": false
+    },
+    "corner_inside": {
+      "frames": 24,
+      "fps": 30,
+      "loop": false
+    },
+    "corner_outside": {
+      "frames": 26,
+      "fps": 30,
+      "loop": false
+    },
+    "halt": {
+      "frames": 13,
+      "fps": 30,
+      "loop": false
+    },
+    "aim": {
+      "frames": 29,
+      "fps": 30,
+      "loop": false
+    },
+    "fire": {
+      "frames": 17,
+      "fps": 30,
+      "loop": false
+    },
+    "detach": {
+      "frames": 13,
+      "fps": 30,
+      "loop": false
+    },
+    "fall": {
+      "frames": 25,
+      "fps": 30,
+      "loop": true
+    },
+    "recover": {
+      "frames": 21,
+      "fps": 30,
+      "loop": false
+    },
+    "destroy": {
+      "frames": 36,
+      "fps": 30,
+      "loop": false
+    }
+  },
+  "lods": [
+    {
+      "input": "spider_heavy_ref.smd",
+      "triangles": 26996,
+      "bounds_su": {
+        "min": [
+          -108.93,
+          -119.9,
+          -52.0
+        ],
+        "max": [
+          108.8,
+          119.9,
+          38.288
+        ]
+      },
+      "materials": [
+        "spider_amber",
+        "spider_blue",
+        "spider_blue_edge",
+        "spider_blue_shadow",
+        "spider_char",
+        "spider_chrome",
+        "spider_frame",
+        "spider_indicator",
+        "spider_iris_cyan",
+        "spider_iris_teal",
+        "spider_iris_white"
+      ]
+    },
+    {
+      "input": "spider_heavy_lod1.smd",
+      "triangles": 16892,
+      "bounds_su": {
+        "min": [
+          -108.93,
+          -119.9,
+          -52.0
+        ],
+        "max": [
+          108.8,
+          119.9,
+          38.4
+        ]
+      },
+      "materials": [
+        "spider_amber",
+        "spider_blue",
+        "spider_blue_edge",
+        "spider_blue_shadow",
+        "spider_char",
+        "spider_chrome",
+        "spider_frame",
+        "spider_indicator",
+        "spider_iris_cyan",
+        "spider_iris_teal",
+        "spider_iris_white"
+      ]
+    },
+    {
+      "input": "spider_heavy_lod2.smd",
+      "triangles": 12708,
+      "bounds_su": {
+        "min": [
+          -108.93,
+          -119.9,
+          -52.0
+        ],
+        "max": [
+          108.8,
+          119.9,
+          38.4
+        ]
+      },
+      "materials": [
+        "spider_blue",
+        "spider_blue_edge",
+        "spider_blue_shadow",
+        "spider_char",
+        "spider_chrome",
+        "spider_frame",
+        "spider_indicator",
+        "spider_iris_cyan",
+        "spider_iris_teal",
+        "spider_iris_white"
+      ]
+    }
+  ]
+}
