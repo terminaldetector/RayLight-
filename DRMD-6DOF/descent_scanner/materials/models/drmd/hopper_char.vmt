@@ -1,5 +1,5 @@
 VertexLitGeneric
 {
- "$basetexture" "drmd/drmd_finish_turned_steel"
- "$color" "[0.1294 0.1176 0.1490]"
+ "$basetexture" "drmd/drmd_finish_hopper_char"
+ "$model" "1"
 }

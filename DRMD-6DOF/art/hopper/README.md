@@ -13,7 +13,9 @@ python3 art/hopper/build_hopper.py --material-dir descent_scanner/materials/mode
 python3 tools/compile_hopper.py /path/to/studiomdl++
 ```
 
-Компилятор собирает модель во временном каталоге. После сверки контрольных сумм MDL, VVD и обеих VTX скрипт копирует комплект в `descent_scanner/models/drmd`. Оттенки брони и свечение задаются в `materials/models/drmd/hopper_*.vmt`. Покрытия используют текстуры аддона. [StudioMDL++ для Source](https://ficool2.github.io/HammerPlusPlus-Website/tools.html)
+Компилятор собирает модель во временном каталоге. После сверки контрольных сумм MDL, VVD и обеих VTX скрипт копирует комплект в `descent_scanner/models/drmd`. [StudioMDL++ для Source](https://ficool2.github.io/HammerPlusPlus-Website/tools.html)
+
+Генератор запекает пигмент во все уровни `materials/drmd/drmd_finish_hopper_*.vtf`. Для фиолетового корпуса, красных тяг и центрального излучателя использованы оттенки с игрового кадра Granada. Текстуры D6 дают царапины и неоднородность покрытия. Шестнадцать `materials/models/drmd/hopper_*.vmt` указывают на собственные цветные текстуры. Броня использует освещение сцены, а излучатели используют `UnlitGeneric`.
 
 Для восстановления редактируемой сцены из SMD используйте Blender 4.3 с Pillow. Камеры и свет служат для просмотра модели. Названия Actions совпадают с названиями последовательностей в QC.
 

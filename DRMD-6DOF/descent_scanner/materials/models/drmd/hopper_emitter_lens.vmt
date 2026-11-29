@@ -1,5 +1,5 @@
 UnlitGeneric
 {
- "$basetexture" "vgui/white"
- "$color" "[1.0000 0.9294 0.7569]"
+ "$basetexture" "drmd/drmd_finish_hopper_emitter_lens"
+ "$model" "1"
 }

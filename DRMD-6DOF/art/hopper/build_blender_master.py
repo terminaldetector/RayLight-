@@ -226,11 +226,17 @@ class MaterialLibrary:
         size = width * height * 4
         path = self.scratch / (texture.replace("/", "_") + ".png")
         # The repository stores mipmaps smallest to largest and one RGBA frame.
-        Image.frombytes("RGBA", (width, height), raw[-size:]).save(path)
+        pixels = Image.frombytes("RGBA", (width, height), raw[-size:])
+        pixels.save(path)
         image = bpy.data.images.load(str(path), check_existing=False)
         image.name = texture
         if non_color:
             image.colorspace_settings.name = "Non-Color"
+        else:
+            # The first texel belongs to the 1×1 mip. It is a usable Solid viewport color.
+            header = struct.unpack_from("<I", raw, 12)[0]
+            image["Albedo mip RGB"] = tuple(raw[header:header + 3])
+            image["Uniform albedo"] = all(low == high for low, high in pixels.getextrema()[:3])
         image.pack()
         image.filepath = "//" + texture + ".png"
         self.images[key] = image
@@ -271,14 +277,19 @@ class MaterialLibrary:
 
         base = fields.get("basetexture", "").replace("\\", "/")
         tint = None
+        uniform_albedo = False
         if base and base.lower() not in {"models/debug/debugwhite", "vgui/white", "color/white"}:
             image = nodes.new("ShaderNodeTexImage")
             image.image = self.packed_image(base)
+            baked = image.image["Albedo mip RGB"]
+            display_rgb = [linear(channel / 255) * multiplier for channel, multiplier in zip(baked, rgb)]
+            material.diffuse_color = (*display_rgb, 1)
+            uniform_albedo = image.image["Uniform albedo"]
             image.location = (-570, 90)
             tint = nodes.new("ShaderNodeMixRGB")
             tint.blend_type = "MULTIPLY"
             tint.inputs[0].default_value = 1
-            tint.inputs[2].default_value = material.diffuse_color
+            tint.inputs[2].default_value = (*rgb, 1)
             tint.location = (-250, 90)
             links.new(image.outputs["Color"], tint.inputs[1])
             links.new(tint.outputs[0], shader.inputs["Base Color"])
@@ -288,7 +299,7 @@ class MaterialLibrary:
             emission = nodes.new("ShaderNodeEmission")
             emission.inputs["Color"].default_value = material.diffuse_color
             emission.inputs["Strength"].default_value = 1.5
-            if tint is not None:
+            if tint is not None and not uniform_albedo:
                 links.new(tint.outputs[0], emission.inputs["Color"])
             output = nodes.get("Material Output")
             links.new(emission.outputs[0], output.inputs["Surface"])

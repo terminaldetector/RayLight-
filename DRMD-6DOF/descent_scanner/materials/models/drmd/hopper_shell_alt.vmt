@@ -1,5 +1,5 @@
 VertexLitGeneric
 {
- "$basetexture" "drmd/drmd_finish_arc_shell"
- "$color" "[0.4196 0.2471 0.5647]"
+ "$basetexture" "drmd/drmd_finish_hopper_shell_alt"
+ "$model" "1"
 }
