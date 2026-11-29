@@ -1,8 +1,8 @@
 {
   "revision": "797d6a41511d11bd734a93562ba487edbfbc73df",
   "release_tag": "abaddon-2026-11-29-spider-models",
-  "release_id": null,
-  "release_mode": "draft",
+  "release_id": 462633883,
+  "release_mode": "publish",
   "addon_archive": "Abaddon-Spider-GMod.zip",
   "art_archive": "Abaddon-Spider-Blender.zip",
   "art_root": "DRMD-6DOF/art/spider/",
