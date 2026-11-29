@@ -24,7 +24,6 @@ DEMO = "hopper_v1_flatgrass.dem"
 QA = "HOPPER_FLATGRASS_RESULTS.txt"
 SUPPORT_QA = "SUPPORTS_FLATGRASS_RESULTS.txt"
 HANDOFF = "ABADDON_WINDOWS_LAUNCHER_HANDOFF.md"
-FILES = (FULL, ADDON, ART, NATIVE, LAUNCHER, BUILD, DEMO, QA, SUPPORT_QA, HANDOFF)
 ROOT = "DRMD-6DOF/"
 PAYLOAD = ROOT + "descent_scanner/"
 ART_ROOT = ROOT + "art/hopper/"
@@ -172,16 +171,66 @@ def validate_zip(path, source_entries, generated=None):
     return hashes
 
 
+def default_evidence(config):
+    return [
+        {"path": config["demo_path"], "name": DEMO, "kind": "demo", "map": "gm_flatgrass"},
+        {"path": config["qa_path"], "name": QA, "kind": "qa",
+         "label": "D6 Hopper QA", "checks": config["hopper_checks"]},
+        {"path": config["support_qa_path"], "name": SUPPORT_QA, "kind": "qa",
+         "label": "D6 Autonomous Support QA", "checks": config.get("support_checks")},
+    ]
+
+
+def copy_evidence(evidence, source, tracked, out):
+    for item in evidence:
+        path, name, kind = item["path"], item["name"], item["kind"]
+        check(path in tracked, f"Evidence has no Git entry: {path}")
+        data = (source / path).read_bytes()
+        check(git_object(data) == tracked[path], f"Evidence changed: {path}")
+        if kind == "demo":
+            check(len(data) >= 1072 and data[:8] == b"GMODEMO\0", f"Invalid SourceTV demo: {path}")
+            map_name = data[536:796].split(b"\0", 1)[0].decode("ascii")
+            duration, ticks, frames, _ = struct.unpack_from("<fiii", data, 1056)
+            check(map_name == item["map"] and duration > 0 and ticks > 0 and frames > 0,
+                  f"Demo did not record an encounter in {item['map']}")
+        elif kind == "qa":
+            qa = data.decode("utf-8")
+            prefix = re.escape(f"[{item['label']}]")
+            match = re.search(rf"^{prefix} COMPLETE \| ([1-9][0-9]*) checks \| 0 failures$", qa, re.MULTILINE)
+            count = item.get("checks")
+            check(match and (count is None or int(match.group(1)) == count)
+                  and not re.search(rf"^{prefix} FAIL\b", qa, re.MULTILINE), f"QA is incomplete or failed: {name}")
+        elif kind == "png":
+            check(data.startswith(b"\x89PNG\r\n\x1a\n") and data[12:16] == b"IHDR",
+                  f"Invalid preview image: {path}")
+            check(all(dimension > 0 for dimension in struct.unpack_from(">II", data, 16)), f"Empty preview: {path}")
+        else:
+            raise ValueError(f"Invalid evidence type: {kind}")
+        (out / name).write_bytes(data)
+
+
 def compose(config, source, inputs, out, go):
     revision = config["revision"]
     check(re.fullmatch(r"[0-9a-f]{40}", revision), "Set revision to the final merged main commit")
     check(git(source, "rev-parse", "HEAD").decode().strip() == revision, "Source checkout does not match final commit")
+    addon_name = config.get("addon_archive", ADDON)
+    art_name = config.get("art_archive", ART)
+    evidence = config["evidence"] if "evidence" in config else default_evidence(config)
+    files = (FULL, addon_name, art_name, NATIVE, LAUNCHER, BUILD, *(x["name"] for x in evidence), HANDOFF)
+    check(len(files) == len(set(files))
+          and all(re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", name) for name in files),
+          "Release asset names must be unique plain filenames")
     readme = (source / "README.md").read_text(encoding="utf-8")
     download_root = f"https://github.com/terminaldetector/RayLight-/releases/download/{config['release_tag']}/"
     linked_assets = set(re.findall(re.escape(download_root) + r"([A-Za-z0-9_][A-Za-z0-9_.-]*)", readme))
-    check({FULL, ADDON} <= linked_assets and linked_assets <= set(FILES) | {"SHA256SUMS.txt"},
+    check({FULL, addon_name} <= linked_assets and linked_assets <= set(files) | {"SHA256SUMS.txt"},
           "README download links do not match the versioned release assets")
     executable, native = unpack_input(config, source, inputs)
+    if config["launcher"].get("require_pinned_vcs"):
+        metadata = subprocess.check_output((go, "version", "-m", executable), text=True)
+        check(f"\tbuild\tvcs.revision={revision}" in metadata.splitlines()
+              and "\tbuild\tvcs.modified=false" in metadata.splitlines(),
+              "Launcher executable does not identify the clean merged revision")
     out.mkdir(parents=True, exist_ok=True)
     subprocess.run(
         ("python3", source / ROOT / "tools/package_windows.py", "--out", out, "--go", go,
@@ -199,40 +248,34 @@ def compose(config, source, inputs, out, go):
     temp.replace(out / FULL)
     payload_paths = {name: oid for name, oid in tracked.items() if name.startswith(PAYLOAD)}
     check(bool(payload_paths), "The GMod addon is empty")
-    create_zip(out / ADDON, source_date,
+    create_zip(out / addon_name, source_date,
                (("descent_scanner/" + path.removeprefix(PAYLOAD), (source / path).read_bytes())
                 for path in sorted(payload_paths)))
+    art_root = config.get("art_root", ART_ROOT)
+    art_keyword = config.get("art_keyword", "hopper")
+    include_compiled = config.get("include_compiled_art", False)
     art_paths = {
         path: oid for path, oid in tracked.items()
-        if path.startswith((ART_ROOT, MATERIALS))
-        or (path.startswith(PAYLOAD + "materials/") and "hopper" in PurePosixPath(path).name.casefold())
+        if path.startswith(art_root)
+        or (path.startswith(PAYLOAD + "materials/") and art_keyword in PurePosixPath(path).name.casefold())
+        or (include_compiled and path.startswith(PAYLOAD + "models/")
+            and art_keyword in PurePosixPath(path).name.casefold())
     }
-    required_art = {
+    required_art = set(config.get("required_art", {
         ART_ROOT + "hopper_v1.blend", ART_ROOT + "hopper_v1.qc",
         ART_ROOT + "hopper_v1_ref.smd", ART_ROOT + "hopper_v1_manifest.json",
         MATERIALS + "shell.vmt", MATERIALS + "emitter_red.vmt",
-    }
-    check(required_art <= set(art_paths), "Missing Blender, compile sources or Hopper materials")
-    create_zip(out / ART, source_date, ((path, (source / path).read_bytes()) for path in sorted(art_paths)))
+    }))
+    check(required_art <= set(art_paths) and any(path.endswith(".blend") for path in art_paths),
+          "Missing Blender assets, compile sources or materials")
+    if include_compiled:
+        models = [path for path in art_paths if path.startswith(PAYLOAD + "models/") and path.endswith(".mdl")]
+        check(models and all((source / path).read_bytes().startswith(b"IDST") for path in models),
+              "Missing compiled Source models in the art archive")
+    create_zip(out / art_name, source_date, ((path, (source / path).read_bytes()) for path in sorted(art_paths)))
 
     shutil.copyfile(native, out / NATIVE)
-    for source_path, name in ((config["demo_path"], DEMO), (config["qa_path"], QA),
-                              (config["support_qa_path"], SUPPORT_QA)):
-        check(source_path in tracked, f"Evidence has no Git entry: {source_path}")
-        shutil.copyfile(source / source_path, out / name)
-        check(git_object((out / name).read_bytes()) == tracked[source_path], f"Evidence changed: {source_path}")
-    demo = (out / DEMO).read_bytes()
-    map_name = demo[536:796].split(b"\0", 1)[0]
-    duration, ticks, frames, _ = struct.unpack_from("<fiii", demo, 1056)
-    check(demo[:8] == b"GMODEMO\0" and map_name == b"gm_flatgrass" and duration > 0 and ticks > 0 and frames > 0,
-          "Demo did not record a gm_flatgrass encounter")
-    for name, label, expected_count in ((QA, "D6 Hopper QA", config["hopper_checks"]),
-                                        (SUPPORT_QA, "D6 Autonomous Support QA", config.get("support_checks"))):
-        qa = (out / name).read_text(encoding="utf-8")
-        prefix = re.escape(f"[{label}]")
-        match = re.search(rf"^{prefix} COMPLETE \| ([1-9][0-9]*) checks \| 0 failures$", qa, re.MULTILINE)
-        check(match and (expected_count is None or int(match.group(1)) == expected_count)
-              and not re.search(rf"^{prefix} FAIL\b", qa, re.MULTILINE), f"QA is incomplete or failed: {name}")
+    copy_evidence(evidence, source, tracked, out)
 
     full_source = {f"Half-Life-Abaddon/{path}": oid for path, oid in tracked.items()}
     full_source["Half-Life-Abaddon/START_HERE_RU.md"] = tracked[ROOT + "launcher/README_RU.md"]
@@ -241,9 +284,9 @@ def compose(config, source, inputs, out, go):
     } | {f"Half-Life-Abaddon/{name}": None for name in ("BUILD_INFO.json", "GO_LICENSE.txt", "SHA256SUMS")}
     full_hashes = validate_zip(out / FULL, full_source, full_generated)
     addon_hashes = validate_zip(
-        out / ADDON, {"descent_scanner/" + path.removeprefix(PAYLOAD): oid for path, oid in payload_paths.items()},
+        out / addon_name, {"descent_scanner/" + path.removeprefix(PAYLOAD): oid for path, oid in payload_paths.items()},
     )
-    art_hashes = validate_zip(out / ART, art_paths)
+    art_hashes = validate_zip(out / art_name, art_paths)
     install = json.loads((out / BUILD).read_text(encoding="utf-8"))
     installer_payload = {
         f"descent_scanner/{item['path']}": item["sha256"] for item in install["files"]
@@ -269,12 +312,12 @@ def compose(config, source, inputs, out, go):
               "Full ZIP provenance does not match pinned CI inputs")
     check(git_object((out / HANDOFF).read_bytes()) == tracked[ROOT + "WINDOWS_LAUNCHER_HANDOFF_RU.md"],
           "Handoff differs from the shipped source")
-    raw = {name: digest((out / name).read_bytes()) for name in FILES}
+    raw = {name: digest((out / name).read_bytes()) for name in files}
     fingerprints = dict(raw)
-    for name, hashes in ((FULL, full_hashes), (ADDON, addon_hashes), (ART, art_hashes)):
+    for name, hashes in ((FULL, full_hashes), (addon_name, addon_hashes), (art_name, art_hashes)):
         fingerprints[name] = digest(json.dumps(hashes, sort_keys=True, separators=(",", ":")).encode())
     (out / "SHA256SUMS.txt").write_text(
-        "".join(f"{raw[name]}  {name}\n" for name in FILES), encoding="utf-8",
+        "".join(f"{raw[name]}  {name}\n" for name in files), encoding="utf-8",
     )
     return fingerprints
 
