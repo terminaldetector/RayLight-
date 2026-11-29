@@ -1,0 +1,85 @@
+{
+  "revision": "24c286bd207b09cdd6148ddfa1df9d53c891a4c8",
+  "release_tag": "abaddon-2026-11-29-sixdof",
+  "release_id": null,
+  "release_mode": "draft",
+  "addon_archive": "Abaddon-Spider-GMod.zip",
+  "art_archive": "Abaddon-Spider-Blender.zip",
+  "art_root": "DRMD-6DOF/art/spider/",
+  "art_keyword": "spider",
+  "include_compiled_art": true,
+  "include_material_textures": true,
+  "art_dependencies": [
+    "DRMD-6DOF/art/hopper/build_hopper.py",
+    "DRMD-6DOF/art/hopper/build_blender_master.py",
+    "DRMD-6DOF/tools/build_elite_finishes.py",
+    "DRMD-6DOF/descent_scanner/materials/drmd/drmd_finish_alloy.vtf",
+    "DRMD-6DOF/descent_scanner/materials/drmd/drmd_finish_arc_shell.vtf",
+    "DRMD-6DOF/descent_scanner/materials/drmd/drmd_finish_coating.vtf",
+    "DRMD-6DOF/descent_scanner/materials/drmd/drmd_finish_siege_plate.vtf",
+    "DRMD-6DOF/descent_scanner/materials/drmd/drmd_finish_turned_steel.vtf",
+    "DRMD-6DOF/art/render_actor_destruction.py",
+    "DRMD-6DOF/art/hopper/hopper_v1.blend",
+    "DRMD-6DOF/art/actor_destruction.mp4"
+  ],
+  "required_art": [
+    "DRMD-6DOF/art/spider/spider_heavy.qc",
+    "DRMD-6DOF/art/spider/spider_heavy_ref.smd",
+    "DRMD-6DOF/art/spider/spider_heavy_manifest.json",
+    "DRMD-6DOF/art/spider/spider_compact.qc",
+    "DRMD-6DOF/art/spider/spider_compact_ref.smd",
+    "DRMD-6DOF/art/spider/spider_compact_manifest.json",
+    "DRMD-6DOF/descent_scanner/models/drmd/spider_heavy.mdl",
+    "DRMD-6DOF/descent_scanner/models/drmd/spider_heavy.vvd",
+    "DRMD-6DOF/descent_scanner/models/drmd/spider_heavy.dx80.vtx",
+    "DRMD-6DOF/descent_scanner/models/drmd/spider_heavy.dx90.vtx",
+    "DRMD-6DOF/descent_scanner/models/drmd/spider_compact.mdl",
+    "DRMD-6DOF/descent_scanner/models/drmd/spider_compact.vvd",
+    "DRMD-6DOF/descent_scanner/models/drmd/spider_compact.dx80.vtx",
+    "DRMD-6DOF/descent_scanner/models/drmd/spider_compact.dx90.vtx",
+    "DRMD-6DOF/art/spider/spider_heavy.blend",
+    "DRMD-6DOF/art/spider/spider_compact.blend",
+    "DRMD-6DOF/art/spider/spider_reference_pair.jpg"
+  ],
+  "evidence": [
+    {
+      "path": "DRMD-6DOF/captures/sixdof_gm_flatgrass.dem",
+      "name": "sixdof_gm_flatgrass.dem",
+      "kind": "demo",
+      "map": "gm_flatgrass"
+    },
+    {
+      "path": "DRMD-6DOF/tests/SIXDOF_FLATGRASS_RESULTS.txt",
+      "name": "SIXDOF_FLATGRASS_RESULTS.txt",
+      "kind": "qa",
+      "label": "D6 SixDOF Scene QA",
+      "checks": 13
+    }
+  ],
+  "launcher": {
+    "id": 15326185831,
+    "name": "AbaddonLauncher-Windows-x64",
+    "run_id": 46300744547,
+    "head_revision": "5a30b28e8699e5f9ee902cc88799d39753f32b11",
+    "input_zip_sha256": "5753d52be081d96cbe8784e16727d4e8a49fef871370496c3fce5f6c91d1bc41",
+    "require_pinned_vcs": true,
+    "input_git_objects": {
+      "DRMD-6DOF/launcher": "586ef0ca7d65ca658e80efb76a0cfd2b3ee0f1a2",
+      ".github/workflows/abaddon-windows.yml": "20144dfd9073667eb2d263e6120f921bbe0e42e3"
+    },
+    "exe_sha256": "c24feb50e52709707849d5d8c51bf60e8220b7af986597c85a5ef67d0ca9df82"
+  },
+  "native": {
+    "id": 15328608808,
+    "name": "Abaddon-Native-Win32",
+    "run_id": 46307873938,
+    "head_revision": "bf77563cb218755e87ec19700d0e937232ba0f1d",
+    "build_revision": "658264b95ef83cc77ee2f46380839bffe68aca1a",
+    "sdk_revision": "77567eb4bce8d7b6b7f73e929fcde3a331c0216e",
+    "input_zip_sha256": "e0838415502dc234c5ae452ba0b32c80e1a273ab4b248af8bdd9759eae6c37a7",
+    "input_git_objects": {
+      "DRMD-6DOF/native/hl2": "d828b4e13f582948979ef7478e131bf91a9492f0",
+      ".github/workflows/abaddon-native-win32.yml": "1ae56d7b53602a7ffc83443d327ea5ee81d694bd"
+    }
+  }
+}

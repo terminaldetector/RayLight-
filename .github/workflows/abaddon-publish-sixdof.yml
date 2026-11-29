@@ -1,0 +1,138 @@
+name: Package the Abaddon SixDOF combat beta
+on:
+  push:
+    branches: ['publish/abaddon-sixdof-2026-11-29']
+
+permissions: {}
+concurrency:
+  group: abaddon-sixdof-2026-11-29-release
+  cancel-in-progress: false
+
+jobs:
+  package:
+    if: github.repository == 'terminaldetector/RayLight-'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    env:
+      PIN: .github/releases/sixdof-2026-11-29.json
+      REFERENCE: .github/releases/sixdof-2026-11-29-local.json
+      RELEASE_TAG: abaddon-2026-11-29-sixdof
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Read the pinned revision and release state
+        id: release
+        run: |
+          set -euo pipefail
+          revision="$(jq -er '.revision | select(test("^[0-9a-f]{40}$"))' "$PIN")"
+          test "$(jq -er '.release_tag' "$PIN")" = "$RELEASE_TAG"
+          if [[ -f "$REFERENCE" ]]; then
+            jq -e --arg revision "$revision" '.revision == $revision and (.assets | length >= 7)' "$REFERENCE"
+          fi
+          mode="$(jq -er '.release_mode | select(. == "draft" or . == "publish")' "$PIN")"
+          release_id="$(jq -er '.release_id // ""' "$PIN")"
+          if [[ "$mode" == publish ]]; then
+            [[ "$release_id" =~ ^[1-9][0-9]*$ ]]
+          fi
+          test "$(jq -er '.launcher.head_revision' "$PIN")" = "5a30b28e8699e5f9ee902cc88799d39753f32b11"
+          printf 'revision=%s\nmode=%s\nrelease_id=%s\n' "$revision" "$mode" "$release_id" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.release.outputs.revision }}
+          path: source
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - name: Download the pinned Windows build artifacts
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVISION: ${{ steps.release.outputs.revision }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/inputs" "$RUNNER_TEMP/release"
+          gh api "repos/$GITHUB_REPOSITORY/compare/$REVISION...main" |
+            jq -e '.status == "identical" or .status == "ahead"'
+          for build in launcher native; do
+            artifact="$(jq -er --arg build "$build" '.[$build].id' "$PIN")"
+            sha="$(jq -er --arg build "$build" '.[$build].input_zip_sha256' "$PIN")"
+            run="$(jq -er --arg build "$build" '.[$build].run_id' "$PIN")"
+            head="$(jq -er --arg build "$build" '.[$build].head_revision' "$PIN")"
+            name="$(jq -er --arg build "$build" '.[$build].name' "$PIN")"
+            endpoint="repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact"
+            gh api "$endpoint" |
+              jq -e --arg sha "sha256:$sha" --arg head "$head" --arg name "$name" --argjson run "$run" '
+                .expired == false and .name == $name and .digest == $sha
+                and .workflow_run.id == $run and .workflow_run.head_sha == $head'
+            workflow=.github/workflows/abaddon-windows.yml
+            if [[ "$build" == native ]]; then workflow=.github/workflows/abaddon-native-win32.yml; fi
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" | jq -e --arg path "$workflow" '
+              .conclusion == "success" and (.path | startswith($path))'
+            gh api "repos/$GITHUB_REPOSITORY/compare/$head...$REVISION" |
+              jq -e '.status == "identical" or .status == "ahead"'
+            destination="$RUNNER_TEMP/inputs/launcher.zip"
+            if [[ "$build" == native ]]; then destination="$RUNNER_TEMP/inputs/Abaddon-Native-FlightLab-Win32.zip"; fi
+            gh api "$endpoint/zip" > "$destination"
+            printf '%s  %s\n' "$sha" "$destination" | sha256sum --check
+          done
+          native_revision="$(
+            unzip -p "$RUNNER_TEMP/inputs/Abaddon-Native-FlightLab-Win32.zip" BUILD_INFO.json |
+              python3 -c 'import json, sys; print(json.loads(sys.stdin.buffer.read().decode("utf-8-sig"))["revision"])'
+          )"
+          [[ "$native_revision" =~ ^[0-9a-f]{40}$ ]]
+          test "$native_revision" = "$(jq -er '.native.build_revision' "$PIN")"
+          printf '%s\n' "$native_revision" > "$RUNNER_TEMP/native-revision"
+      - name: Package and verify the installer, addon, model sources and previews
+        run: |
+          set -euo pipefail
+          launcher_sha="$(unzip -p "$RUNNER_TEMP/inputs/launcher.zip" AbaddonLauncher.exe | sha256sum | cut -d' ' -f1)"
+          native_revision="$(cat "$RUNNER_TEMP/native-revision")"
+          jq -e --arg sha "$launcher_sha" --arg native "$native_revision" \
+            'select(.launcher.exe_sha256 == $sha) | .native.build_revision = $native' \
+            "$PIN" > "$RUNNER_TEMP/resolved-pin.json"
+          reference=(--reference "$REFERENCE")
+          if [[ ! -f "$REFERENCE" ]]; then
+            reference=(--reference "$RUNNER_TEMP/packaged-assets.json" --record-local)
+          fi
+          python3 .github/releases/package_granada.py --pin "$RUNNER_TEMP/resolved-pin.json" \
+            --source source --inputs "$RUNNER_TEMP/inputs" --out "$RUNNER_TEMP/release" "${reference[@]}"
+          cd "$RUNNER_TEMP/release"
+          sha256sum --check SHA256SUMS.txt
+      - name: Rebuild Source inputs from the standalone authoring archive
+        run: |
+          set -euo pipefail
+          source_art="$RUNNER_TEMP/authoring"
+          regenerated="$RUNNER_TEMP/regenerated"
+          unzip -q "$RUNNER_TEMP/release/Abaddon-Spider-Blender.zip" -d "$source_art"
+          python3 -B "$source_art/DRMD-6DOF/art/spider/build_spider.py" \
+            --out "$regenerated/DRMD-6DOF/art/spider" \
+            --materials "$regenerated/DRMD-6DOF/descent_scanner/materials"
+          cd "$regenerated"
+          while IFS= read -r -d '' generated; do
+            cmp "$generated" "$source_art/$generated"
+          done < <(find DRMD-6DOF -type f -print0)
+      - name: Install, verify the Spider launch command and roll back the package
+        run: |
+          set -euo pipefail
+          bash .github/releases/install_spider_smoke.sh \
+            "$RUNNER_TEMP/release/Half-Life-Abaddon-Full-Windows.zip" "$(command -v go)" |
+            tee "$RUNNER_TEMP/installer-smoke.log"
+          cat "$RUNNER_TEMP/installer-smoke.log" >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload verified assets and check GitHub digests
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REVISION: ${{ steps.release.outputs.revision }}
+          RELEASE_MODE: ${{ steps.release.outputs.mode }}
+          RELEASE_ID: ${{ steps.release.outputs.release_id }}
+          RELEASE_TITLE: 'Half-Life: Abaddon — Бои в 6DOF · Бета'
+          RELEASE_PRERELEASE: 'true'
+          REQUIRE_COMPLETE_DRAFT: 'true'
+        run: |
+          set -euo pipefail
+          bash .github/releases/publish_granada.sh "$RUNNER_TEMP/release" \
+            ".github/releases/sixdof-2026-11-29-notes.md"

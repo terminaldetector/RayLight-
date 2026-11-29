@@ -83,7 +83,10 @@ func TestArchiveInstallSmoke(t *testing.T) {
                 for _, sceneFile := range []string{
                     "maps/d6_relay_vault.bsp",
                     "lua/autorun/d6_scenes.lua",
+                    "lua/d6_attitude.lua",
                     "lua/d6_gate_view.lua",
+                    "lua/d6_swarm.lua",
+                    "lua/d6_patterns.lua",
                     "lua/d6_spatial.lua",
                     "lua/entities/d6_gravity_panel/init.lua",
                     "lua/entities/d6_spatial_volume/init.lua",
