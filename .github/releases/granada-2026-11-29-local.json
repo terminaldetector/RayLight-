@@ -1,0 +1,15 @@
+{
+  "revision": "32cc3a84f97d27cb4967f80764554d7e513d4830",
+  "assets": {
+    "Half-Life-Abaddon-Full-Windows.zip": "da335fa758a2ff8a4b704d1fba0c236dd3bd9c3d6bcf0b785eef36f605dec463",
+    "Abaddon-Hopper-V1-GMod.zip": "a09fc76ec8fce7821d97f8bbfe7b12a206539d325d0571c24a06951fbfd6d9a7",
+    "Abaddon-Granada-Hopper-Blender.zip": "c044b15361e3577cbd7969dcbc4387970f38e79d1d6973437532520cd3fa5628",
+    "Abaddon-Native-FlightLab-Win32.zip": "4d18814ebfaaabb198385a8338706ea29d3d9a989199c58b7fe7bfbb6a28e88d",
+    "AbaddonLauncher.exe": "7fa050c83e78ec0a3b00fb8903991a273da38adf98271ce4a0dc13c9784103c1",
+    "abaddon-build.json": "675fecea303c5bcd1fb0b3ff478d3364b4f9a47387896c137085a95be7f048b4",
+    "hopper_v1_flatgrass.dem": "8eb8a9cd20550927eef07472d327d5ba329fb8dfe62599dffc2a4e9ec2bb29bc",
+    "HOPPER_FLATGRASS_RESULTS.txt": "76d01c41c90ef1b15d393e61eb2a4396fa3f9d6f1287bf17cf87d937af2c3647",
+    "SUPPORTS_FLATGRASS_RESULTS.txt": "599211708127b9c1c0b86b390526bff11e21e8991aba51a0a85e69a4f783069a",
+    "ABADDON_WINDOWS_LAUNCHER_HANDOFF.md": "9cf6545f42c1d41eec0848db00deb2e1f8ba59848c352e77318f48332d3e3b33"
+  }
+}

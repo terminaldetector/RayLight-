@@ -1,0 +1,35 @@
+{
+  "revision": "32cc3a84f97d27cb4967f80764554d7e513d4830",
+  "release_tag": "abaddon-2026-11-29-granada",
+  "demo_path": "DRMD-6DOF/captures/hopper_v1_flatgrass.dem",
+  "qa_path": "DRMD-6DOF/tests/HOPPER_FLATGRASS_RESULTS.txt",
+  "launcher": {
+    "id": 15316462654,
+    "name": "AbaddonLauncher-Windows-x64",
+    "run_id": 46277823211,
+    "head_revision": "3ed5e0cad10e6d77839e022501ce04290f45c156",
+    "input_zip_sha256": "1abee39e09bb5ac36c2cbbe8ba0092b270044a16252bc61e070368eeb73ad983",
+    "exe_sha256": "7fa050c83e78ec0a3b00fb8903991a273da38adf98271ce4a0dc13c9784103c1",
+    "input_git_objects": {
+      "DRMD-6DOF/launcher": "aaeb43bd1ae26dbdc250fdaffe7b362bfad8f997",
+      ".github/workflows/abaddon-windows.yml": "20144dfd9073667eb2d263e6120f921bbe0e42e3"
+    }
+  },
+  "native": {
+    "id": 15316901395,
+    "name": "Abaddon-Native-Win32",
+    "run_id": 46277338568,
+    "head_revision": "147e3c3d0e9b5cf494d6a143bd7a596df5e92d92",
+    "build_revision": "eb123dc730529d5689aa8d79cd4187f09028be9f",
+    "sdk_revision": "77567eb4bce8d7b6b7f73e929fcde3a331c0216e",
+    "input_zip_sha256": "4d18814ebfaaabb198385a8338706ea29d3d9a989199c58b7fe7bfbb6a28e88d",
+    "input_git_objects": {
+      "DRMD-6DOF/native/hl2": "d828b4e13f582948979ef7478e131bf91a9492f0",
+      ".github/workflows/abaddon-native-win32.yml": "1ae56d7b53602a7ffc83443d327ea5ee81d694bd"
+    }
+  },
+  "release_mode": "publish",
+  "support_qa_path": "DRMD-6DOF/tests/SUPPORTS_FLATGRASS_RESULTS.txt",
+  "hopper_checks": 36,
+  "support_checks": 25
+}
