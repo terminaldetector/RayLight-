@@ -138,9 +138,8 @@ end
 
 local function aimAt(npc, state, goal)
     local origin = npc:WorldSpaceCenter()
-    local plan = D6_Swarm.GetPlan(npc)
-    local target = plan and plan.target or state.target
-    if not IsValid(target) or not target:Alive() or not target:GetNWBool("D6On") then target = nil end
+    local target=D6_EnemyAI.Observe(npc,3000,CurTime())
+    if not D6_EnemyAI.CanSee(npc,target) then target=nil end
     local dest = IsValid(target) and target:WorldSpaceCenter() or state.home
     local vec = dest-origin
     local span = vec:Length()
@@ -193,11 +192,15 @@ local function attacks(npc, state, target, now)
     end
     if not IsValid(target) then return end
     local delay = pass and 0.3 or 0.56
+    if not pass and not D6_Swarm.ReserveAttack(npc,target,now,delay+.32) then return end
     if not pass then D6_Patterns.Warn(npc, target:WorldSpaceCenter() + target:GetVelocity()*0.13, delay) end
     npc.D6_NextThrow = now+delay+2.55
     timer.Simple(delay, function()
         if IsValid(npc) and IsValid(item) and item.D6_MasterOwner == npc and IsValid(target)
-            and target:Health() > 0 and D6_Session.IsArena() then throw(npc, item, target, pass) end
+            and target:Health()>0 and D6_Session.IsArena()
+            and (pass or (D6_Swarm.HoldsAttack(npc,target,CurTime()) and D6_EnemyAI.CanSee(npc,target))) then
+            throw(npc,item,target,pass)
+        end
     end)
 end
 

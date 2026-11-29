@@ -53,8 +53,8 @@ if SERVER then
         local customModel = loadout and loadout.model and loadout.model ~= "" and util.IsValidModel(loadout.model)
         ent:SetNW2String("D6_ArtVariant", customModel and "" or visual)
         local art = D6_Drones.Types[visual]
-        if art and art.role and D6_Swarm and not ent.D6_SwarmExclude then
-            D6_Swarm.Register(ent, art, target)
+        if art and D6_Swarm and not ent.D6_SwarmExclude then
+            D6_Swarm.Register(ent, art)
         end
         if variant == "grav" and D6_Gravity then D6_Gravity.Register(ent, target) end
         return true

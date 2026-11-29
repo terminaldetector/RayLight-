@@ -243,6 +243,8 @@ local D6_LegacyFire = {
 
 local _D6PropCache    = {}; local _D6PropT    = 0
 local _D6ScannerCache = {}; local _D6ScannerT = 0
+local classicLight = {angPower=270, angMax=370, rollMul=1.35, bankGain=1.15, bankMax=44, angSpinSup=.15}
+local classicHeavy = {angPower=155, angMax=220, rollMul=.65, bankGain=.65, bankMax=23, angSpinSup=.15}
 
 local function legacyVelocity(npc,spec,aim,dist,now)
     local forward=aim:Forward()
@@ -321,40 +323,41 @@ hook.Add("Think", "D6_AI_Core", function()
         local spec = D6_LegacyFire[npc.D6_Variant]
         local body = spec and SafeGetPhys(npc)
         if not body then continue end
+        local light = npc.D6_Variant=="mg" or npc.D6_Variant=="laser"
+        local profile = light and classicLight or classicHeavy
         local enemy,point = AI.Observe(npc,3000,ct)
         local center = npc:WorldSpaceCenter()
         if not point then
             body:SetVelocity(LerpVector(dt*4.8,body:GetVelocity(),vector_origin))
+            D6_Attitude.Step(npc,body,dt,profile,vector_origin)
             continue
         end
         local travel = point-center
         local dist = travel:Length()
-        local aim = travel:Angle()
-        if npc.D6_FireAim and (npc.D6_BraceUntil or 0)>ct then
-            aim=(npc.D6_FireAim-center):Angle()
-        end
-        local previous = npc:GetAngles()
-        aim.r = math.Clamp(math.AngleDifference(previous.y,aim.y)*0.54, -28, 28)
-        npc:SetAngles(LerpAngle(dt*6,previous,aim))
+        local aim = D6_Attitude.AimFrame(travel, npc.D6_ClassicAimFrame or npc:GetAngles())
+        npc.D6_ClassicAimFrame = aim
         local desired = IsValid(enemy) and legacyVelocity(npc,spec,aim,dist,ct) or AI.Investigate(npc,point,spec.move*.64,ct)
         if IsValid(enemy) and ct < (npc.D6_BreakUntil or 0) then desired = desired + (npc.D6_BreakVector or vector_origin) end
-        if (npc.D6_Variant=="mg" or npc.D6_Variant=="laser") and IsValid(enemy) and enemy:IsPlayer() and dist<1100
+        if light and IsValid(enemy) and enemy:IsPlayer() and dist<1100 and (npc.D6_BraceUntil or 0)<=ct
             and ct>(npc.D6_NextDodge or 0) and enemy:EyeAngles():Forward():Dot(-aim:Forward())>.92 then
             npc.D6_NextDodge = ct+math.Rand(1.7,2.6)
             npc.D6_BreakUntil = ct+0.26
             npc.D6_BreakVector = aim:Right()*(npc:EntIndex()%2 == 0 and 510 or -510)+aim:Up()*129
+            D6_Attitude.StartManeuver(npc,"banked_dodge",ct,npc.D6_BreakVector)
         end
-        if IsValid(enemy) and (npc.D6_Variant=="mg" or npc.D6_Variant=="laser") then
+        if IsValid(enemy) and light then
             desired = D6_Swarm.Steering(npc, desired, spec.move)
         else
             desired = D6_Swarm.Avoid(npc,desired)
         end
         if (npc.D6_BraceUntil or 0)>ct then desired=desired*.25 end
+        local aimPoint, weight = point, light and .59 or .82
+        if npc.D6_FireAim and (npc.D6_BraceUntil or 0)>ct then aimPoint, weight = npc.D6_FireAim, 1 end
+        D6_Attitude.Step(npc,body,dt,profile,desired,aimPoint,weight)
         body:SetVelocity(LerpVector(dt*4.8,body:GetVelocity(),desired))
         body:EnableGravity(false)
-        body:AddAngleVelocity(-body:GetAngleVelocity()*dt*9)
         if IsValid(enemy) and dist<=spec.range and dist>140 and ct>=(npc.D6_NextAttack or 0)
-            and D6_Swarm.AllowsFire(npc,ct) and AI.CanSee(npc,enemy) then
+            and AI.CanSee(npc,enemy) and D6_Swarm.AllowsFire(npc,ct,enemy,spec.windup+(spec.burst-1)*spec.interval+.10) then
             npc.D6_NextAttack = ct+spec.cooldown
             if npc.D6_Variant=="rpg" then npc.D6_RocketShiftUntil=ct+spec.windup+.8 end
             D6_Patterns.Warn(npc,point,spec.windup,spec.kind=="explosive" or npc.D6_Variant=="laser")
@@ -363,13 +366,21 @@ hook.Add("Think", "D6_AI_Core", function()
                 timer.Simple(spec.windup+(i-1)*spec.interval, function()
                     if not IsValid(npc) or npc:Health()<=0 or not D6_Session.IsArena() then return end
                     if i==1 then npc:StopSound("ambient/energy/zap_loop1.wav") end
-                    if not burstLive or not AI.CanSee(npc,enemy) then burstLive=false; return end
+                    if not burstLive then return end
+                    local now=CurTime()
+                    local ownsAttack=D6_Swarm.HoldsAttack(npc,enemy,now)
+                    if not ownsAttack or not AI.CanSee(npc,enemy) then
+                        if ownsAttack then D6_Swarm.ReleaseAttack(npc,now) end
+                        burstLive=false
+                        return
+                    end
                     local side = i%2 == 0 and 1 or -1
                     local spread=i%3==1 and 0 or side*spec.spread
                     local steered = spec.kind == "explosive" and D6_Patterns.HomeTowards(enemy,0.83) or nil
                     if D6_Patterns.AimVolley(npc,enemy,1+(i%2),spec.kind,spec.speed,spec.damage,spec.art,spread,steered) then
                         npc:EmitSound(spec.sound, 74, 100+i*3)
                     end
+                    if i==spec.burst then D6_Swarm.ReleaseAttack(npc,now) end
                 end)
             end
         end
