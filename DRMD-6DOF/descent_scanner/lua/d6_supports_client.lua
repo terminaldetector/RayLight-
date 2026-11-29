@@ -71,16 +71,20 @@ function UI.Snapshot(ply)
     local state = {
         slots={}, selected=UI.Selected(ply), ammo=ply:GetAmmoCount(S.Ammo), maximum=S.MaxAmmo,
         action=keyLabel(actionKey, "+d6_support"), cycle=keyLabel(cycleKey, "d6_support_cycle"),
+        arenaRefill=S.CanRefillInArena(ply),
     }
     for slot, id in ipairs(S.GetLoadout(ply)) do
         local spec = S.Definitions[id]
         local ent = S.GetEntity(ply, slot)
         local mode = IsValid(ent) and S.GetState(ply, slot) or "missing"
-        local combat = id == "reflector" and mode == "active" and ent:GetNWString("D6_SupportCombat", "idle")
+        local combat = id == "reflector" and IsValid(ent) and ent:GetNWString("D6_SupportCombat", "idle")
         local remaining = math.max(0, ply:GetNW2Float("D6_SupportReady"..slot, 0)-CurTime())
         local label = prismCombatLabels[combat] or stateLabels[mode] or "ОЖИДАНИЕ"
-        if mode == "docked" and remaining > 0 then label = string.format("%.1f С", remaining)
-        elseif mode == "docked" and state.ammo < 1 then label = "НЕТ ЗАРЯДА" end
+        if mode == "docked" and not prismCombatLabels[combat] then
+            if id == "bulwark" then label = "ЩИТ"
+            elseif remaining > 0 then label = string.format("%.1f С", remaining)
+            elseif state.ammo < 1 then label = "НЕТ ЗАРЯДА" end
+        end
         local color = combat == "charged_fire" and prismChargeColor or spec.color
         state.slots[slot] = {id=id, name=spec.name, color=color, label=label, mode=mode}
     end
@@ -103,7 +107,9 @@ function UI.PaintHUD(w, h, state)
         U.Text(item.name, "tiny", left+cw/2, y+29*scale, selected and C.text or C.muted, TEXT_ALIGN_CENTER)
         U.Text(item.label, "tiny", left+cw/2, y+42*scale, item.mode == "active" and item.color or C.dim, TEXT_ALIGN_CENTER)
     end
-    U.Text(state.action.." · пуск / возврат     "..state.cycle.." · выбор", "tiny",
+    local controls = state.action.." · пуск / возврат     "..state.cycle.." · выбор"
+    if state.ammo == 0 and state.arenaRefill then controls = "Q → Abaddon → Выдать весь арсенал" end
+    U.Text(controls, "tiny",
         x+12*scale, y+62*scale, C.muted)
 end
 
@@ -167,9 +173,11 @@ function UI.Open()
     supply.Paint = function(_, w, h)
         U.Panel(0, 0, w, h, C.card)
         U.Text("ЗАРЯДЫ  "..ply:GetAmmoCount(S.Ammo).." / "..S.MaxAmmo, "label", 12*scale, 12*scale, C.energy)
-        U.Text("Активация расходует заряд и энергию.", "tiny", 12*scale, 37*scale, C.muted)
-        U.Text("Боезапас пополняется припасами.", "tiny", 12*scale, 53*scale, C.muted)
-        U.Text("Возврат не восстанавливает заряд.", "tiny", 12*scale, 69*scale, C.muted)
+        U.Text("Створ у корпуса прикрывает за энергию.", "tiny", 12*scale, 37*scale, C.muted)
+        U.Text("Ионные припасы дают заряды.", "tiny", 12*scale, 53*scale, C.muted)
+        if S.CanRefillInArena(ply) then
+            U.Text("Q → Abaddon → Выдать весь арсенал", "tiny", 12*scale, 69*scale, C.muted)
+        end
     end
 
     local previewH = 156*scale

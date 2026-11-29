@@ -169,9 +169,11 @@ spawnmenu.AddCreationTab("Abaddon", function()
             function() RunConsoleCommand("d6_spawn_unit","hopper") end)
     end
 
+    local refill = D6_Supports.CanRefillInArena(LocalPlayer()) and "Пополнение: вкладка «Оружие» → «Выдать весь арсенал»."
+        or "Заряды пополняют ионные припасы."
     bar, grid = page(sheet,"Саппорты","icon16/shield.png",
-        "Включите полёт и выберите место в строю. Нажатие на карточку меняет саппорта; G запускает выбранного. Активация расходует ячейку и энергию.")
-    local supportSlot = chooseSlot(bar,{"Саппорт 1 · слева","Саппорт 2 · сверху","Саппорт 3 · справа"})
+        "Выберите слот и нажмите карточку. G — пуск или возврат. Створ прикрывает без ячейки, расходуя энергию. "..refill)
+    local supportSlot = chooseSlot(bar,{"Саппорт 1","Саппорт 2","Саппорт 3"})
     action(bar,"Включить / выключить полёт","6dof_toggle")
     local launch = action(bar,"Пуск / возврат","d6_support_action")
     launch.DoClick = function() RunConsoleCommand("d6_support_action",tostring(supportSlot())) end

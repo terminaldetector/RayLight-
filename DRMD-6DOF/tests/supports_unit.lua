@@ -12,6 +12,7 @@ function CurTime() return now end
 function IsValid(value) return type(value)=="table" and value.valid==true end
 function Color(r,g,b,a) return {r=r,g=g,b=b,a=a or 255} end
 math.Clamp=function(n,lo,hi) return math.max(lo,math.min(n,hi)) end
+math.Rand=function(lo,hi) return lo+(hi-lo)*0.68 end
 local vec={};vec.__index=vec
 function Vector(x,y,z) return setmetatable({x=x or 0,y=y or 0,z=z or 0},vec) end
 function vec.__add(a,b) return Vector(a.x+b.x,a.y+b.y,a.z+b.z) end
@@ -46,8 +47,9 @@ local function near(a,b) return math.abs(a-b)<0.00001 end
 local function same(a,b) return a:DistToSqr(b)<0.00001 end
 local objects,players,targets,shots,damages={},{},{},{},{}
 local function entity(class)
-    local e={valid=true,class=class,network={},pos=Vector(),angles=Angle(),hp=100}
+    local e={valid=true,class=class,network={},pos=Vector(),angles=Angle(),hp=100,index=#objects+1}
     function e:GetClass() return self.class end
+    function e:EntIndex() return self.index end
     function e:IsPlayer() return self.class=="player" end
     function e:IsNPC() return self.npc==true end
     function e:IsNextBot() return false end
@@ -120,10 +122,17 @@ hook={Add=function(event,id,fn) hooks[event]=hooks[event] or {};hooks[event][id]
 concommand={Add=function(name,fn) commands[name]=fn end}
 player={GetAll=function() return players end}
 D6_Actors={IsCombat=function(e) return e:GetClass()=="d6_combat_drone" end}
-D6_Energy={TryConsume=function(ply,_,amount) if ply.energy<amount then return false end;ply.energy=ply.energy-amount;return true end,
+D6_Energy={Get=function(ply) return ply.energy end,
+    TryConsume=function(ply,_,amount) if ply.energy<amount then return false end;ply.energy=ply.energy-amount;return true end,
     Add=function(ply,amount) ply.energy=math.min(100,ply.energy+amount) end}
 D6_Wep={AimAng=function(ply) return ply.D6Ang end,MuzzleFX=function() end,
-    FireProjectile=function(config) if constructorFails then return end;shots[#shots+1]=config;return entity("d6_projectile") end,
+    FireProjectile=function(config)
+        if constructorFails then return end
+        shots[#shots+1]=config
+        local shot=entity("d6_projectile")
+        shot.expires=now+config.life
+        return shot
+    end,
     DirectDamage=function(owner,inflictor,target,amount) damages[#damages+1]={owner=owner,target=target,amount=amount} end}
 dofile(root.."d6_supports.lua")
 local S=D6_Supports
@@ -131,7 +140,13 @@ local function count(ply)
     local n=0;for _,e in ipairs(objects) do if e.valid and e.class=="d6_support" and e.owner==ply then n=n+1 end end;return n
 end
 local function advance(ply,seconds)
-    for _=1,math.ceil(seconds/0.05) do now=now+0.05;S.Step(ply,0.05) end
+    for _=1,math.ceil(seconds/0.05) do
+        now=now+0.05
+        for _,ent in ipairs(objects) do
+            if ent.expires and now>=ent.expires then ent:Remove() end
+        end
+        S.Step(ply,0.05)
+    end
 end
 local function ready(ply,slot)
     ply:SetNW2Float("D6_SupportReady"..slot,0);ply.energy=100;ply.ammo[S.Ammo]=6
@@ -155,8 +170,8 @@ local alien=S.GetEntity(p2,1);p:SetNW2Entity("D6_SupportEntity1",alien)
 check("network entity accessor rejects a foreign owner's body",S.GetEntity(p,1)==nil)
 p:SetNW2Entity("D6_SupportEntity1",S.Players[p].entities[1])
 
-local oldHome=S.Home(p,1);p.D6Ang=Angle(0,0,90)
-local rolledHome=S.Home(p,1)
+local oldHome=S.Home(p,1,"missile");p.D6Ang=Angle(0,0,90)
+local rolledHome=S.Home(p,1,"missile")
 check("formation rotates through ship roll, not world-up",not same(oldHome,rolledHome) and near(rolledHome.z,58))
 p.D6Ang=Angle()
 local ok,reason=S.Activate(p,1)
@@ -215,6 +230,13 @@ check("missile fires one paid visible projectile",S.Activate(p,1) and #shots==sh
 check("missile starts at its actual model socket",same(shots[#shots].pos,S.Socket(body,1)))
 advance(p,0.5)
 check("missile carrier stays with the hull and becomes inert",S.GetState(p,1)=="docked" and body:GetNWFloat("D6_SupportPower")==0)
+ready(p,1);shotCount=#shots
+check("ordinary primary fire triggers the docked missile once for the normal cost",S.OnPrimaryShot(p)
+    and not S.OnPrimaryShot(p) and #shots==shotCount+1 and S.GetState(p,1)=="docked"
+    and p:GetAmmoCount(S.Ammo)==5 and p.energy==84)
+ok,reason=S.Activate(p,1)
+check("manual missile launch shares the primary-fire cooldown and ammunition",
+    not ok and reason=="cooldown" and #shots==shotCount+1 and p:GetAmmoCount(S.Ammo)==5 and p.energy==84)
 
 S.Assign(p,1,"reflector");ready(p,1);S.Activate(p,1);advance(p,0.4)
 local prism=S.GetEntity(p,1)
@@ -247,10 +269,10 @@ S.Recall(p,1);advance(p,0.5)
 local stillPosition=prism:GetPos()
 advance(p,0.65)
 check("cold prism drifts around a stationary pilot without gaining combat power",not same(stillPosition,prism:GetPos())
-    and prism:GetPos():DistToSqr(S.Home(p,1))<=11^2 and prism:GetNWFloat("D6_SupportPower")==0)
+    and prism:GetPos():DistToSqr(S.Home(p,1))<=45^2 and prism:GetNWFloat("D6_SupportPower")==0)
 local heavyRound=projectile(p,"explosive","weapon_d6_heavy")
-check("docked prism cannot charge from the pilot's heavy round",not S.TraceProjectile(heavyRound,
-    prism:GetPos()-Vector(100,0,0),prism:GetPos()+Vector(100,0,0),10,1))
+local recoveryHit=S.TraceProjectile(heavyRound,prism:GetPos()-Vector(100,0,0),prism:GetPos()+Vector(100,0,0),10,1)
+check("recovering prism cannot charge from a second heavy round",not recoveryHit or recoveryHit.support~=prism)
 ready(p,1);S.Activate(p,1);advance(p,0.45)
 check("deployed prism advertises redirect mode",prism:GetNWString("D6_SupportCombat")=="redirect")
 local settled=prism:GetPos()
@@ -277,41 +299,46 @@ check("a charged prism pauses normal redirects and rejects further charges",
     not prismSweep(projectile(p,"kinetic","weapon_d6_mg")) and not prismSweep(projectile(p,"explosive","weapon_d6_heavy")))
 wallX=300;shotCount=#shots
 advance(p,0.45)
-check("charged prism waits without a visible target, spending no rounds through cover",
-    #shots==shotCount and prism.D6_Prism.rounds==3 and prism:GetNWString("D6_SupportCombat")=="charged_fire")
+check("charged prism fires without an eligible target but does not aim at one behind cover",
+    #shots>shotCount and shots[#shots].dir.x<0.8 and prism:GetNWString("D6_SupportCombat")=="charged_fire")
 wallX=nil
-p.D6Ang=Angle(0,180,90);advance(p,1.25)
-check("charged fire acquires in the device's sector independent of camera",#shots==shotCount+3
+p.D6Ang=Angle(0,180,90);advance(p,0.45)
+check("charged fire aims at visible enemies independent of camera",#shots>shotCount
     and shots[#shots].sourceSupport==prism and shots[#shots].swept and shots[#shots].dir.x>0.8)
-check("three paid rounds resume redirect without a second heavy charge or new resources",
-    prism:GetNWString("D6_SupportCombat")=="redirect" and not prismSweep(projectile(p,"explosive","weapon_d6_heavy"))
-    and prismSweep(projectile(p,"kinetic","weapon_d6_mg")) and prism.D6_SupportRemaining==4
+advance(p,6.7)
+check("an extended charge sustains finite fire without a second payment",
+    #shots>shotCount+28 and #prism.D6_Prism.projectiles<=16 and prism:GetNWString("D6_SupportCombat")=="charged_fire"
     and p:GetAmmoCount(S.Ammo)==5 and p.energy==90 and p:GetNW2Float("D6_SupportReady1")==budgetSince)
-advance(p,0.7)
-check("finished prism cannot autonomously fire again during this deployment",#shots==shotCount+3)
-S.Recall(p,1); advance(p,0.5); p.D6Ang=Angle()
+advance(p,1.5)
+shotCount=#shots;advance(p,0.5);p.D6Ang=Angle()
+check("charged fire ends on deadline and the deployed module returns cold",
+    #shots==shotCount and S.GetState(p,1)=="docked" and prism:GetNWString("D6_SupportCombat")=="idle")
 
-ready(p,1);S.Activate(p,1);advance(p,0.45)
+ready(p,1);advance(p,0.1)
+p:SetNW2Float("D6_SupportReady2",now+10)
+local direct=projectile(p,"kinetic","weapon_d6_mg")
+wallX=300
+check("docked prism does not debit a reflection that has no visible target",
+    not S.HandleProjectile(direct,prismSweep(direct),Vector(1000,0,0))
+    and p:GetAmmoCount(S.Ammo)==6 and p.energy==100)
+wallX=nil
+check("docked prism accepts a real ordinary contact and opens one paid window",
+    S.HandleProjectile(direct,prismSweep(direct),Vector(1000,0,0)).kind=="redirect"
+    and S.GetState(p,1)=="docked" and p:GetAmmoCount(S.Ammo)==5 and p.energy==90)
+local afterRedirect=p:GetNW2Float("D6_SupportReady1")
+advance(p,5.4)
 heavyRound=projectile(p,"explosive","weapon_d6_heavy")
-wallX=300;shotCount=#shots
-check("owner can feed one heavy round before any target arrives",S.HandleProjectile(heavyRound,
-    prismSweep(heavyRound),Vector(1100,0,0)).kind=="consume")
-advance(p,2)
-check("absence of targets expires the charged window independently of deployment",
-    #shots==shotCount and S.GetState(p,1)=="active" and prism:GetNWString("D6_SupportCombat")=="redirect")
-wallX=nil;advance(p,0.4)
-check("an enemy appearing after charge expiry does not restart the burst",#shots==shotCount)
-S.Recall(p,1);advance(p,0.5)
-ready(p,1);S.Activate(p,1);advance(p,5.5)
-heavyRound=projectile(p,"explosive","weapon_d6_heavy")
-S.HandleProjectile(heavyRound,prismSweep(heavyRound),Vector(1100,0,0))
-check("charge near deadline cannot extend the paid activation",
-    prism.D6_Prism.chargeUntil==prism.D6_SupportUntil)
+check("late direct heavy contact extends the same paid window to a full charge",
+    S.HandleProjectile(heavyRound,prismSweep(heavyRound),Vector(1100,0,0)).kind=="consume"
+    and near(prism.D6_Prism.chargeUntil-now,8.5) and prism.D6_Prism.chargeUntil==prism.D6_SupportUntil
+    and p:GetAmmoCount(S.Ammo)==5 and p.energy==90 and p:GetNW2Float("D6_SupportReady1")==afterRedirect)
+shotCount=#shots
 S.Recall(p,1);advance(p,0.65)
 check("recall clears charged fire and returns cold before the first round",
     #shots==shotCount and S.GetState(p,1)=="docked" and prism:GetNWString("D6_SupportCombat")=="idle")
 
-ready(p,2);S.Activate(p,2);advance(p,0.3)
+p2.pos=Vector(0,300,0);advance(p2,0.25)
+ready(p,2);advance(p,0.3)
 local shield=S.GetEntity(p,2)
 local front=shield:GetPos()+Vector(100,0,0)
 local rear=shield:GetPos()-Vector(100,0,0)
@@ -331,19 +358,62 @@ local friendlyLingering=projectile(ally,"energy")
 S.TagProjectile(friendlyLingering,ally);ally.hp,ally.valid=0,false
 check("hostility snapshot never converts a removed ally's shot",S.TraceProjectile(friendlyLingering,front,rear,2,1)==nil)
 ally.hp,ally.valid=100,true
-for _=1,6 do S.HandleProjectile(enemyShot,S.TraceProjectile(enemyShot,front,rear,2,1),Vector(-1000,0,0)) end
-check("shield blocks no more than six shots per paid activation",shield.D6_SupportRemaining==0 and S.TraceProjectile(enemyShot,front,rear,2,1)==nil)
+local hopper=entity("d6_hopper"); hopper.npc,hopper.ally=true,true
+local shard=projectile(hopper,"energy")
+S.TagProjectile(shard,hopper)
+check("Hopper and its shards stay hostile independent of AI disposition",
+    S.IsHostile(p,hopper) and S.TraceProjectile(shard,front,rear,2,1)~=nil)
+p.ammo[S.Ammo]=0
+check("docked shield spends energy on a catch even with no cells",
+    S.HandleProjectile(enemyShot,S.TraceProjectile(enemyShot,front,rear,2,1),Vector(-1000,0,0)).kind=="consume"
+    and p.energy==96 and p:GetAmmoCount(S.Ammo)==0)
+check("docked shield cannot catch twice within its cooldown",S.TraceProjectile(enemyShot,front,rear,2,1)==nil)
+advance(p,0.7);ready(p,2)
+check("shield can catch again after recovery",S.TraceProjectile(enemyShot,front,rear,2,1)~=nil)
+check("launch turns off docked guard before the offensive volley",
+    S.Activate(p,2) and S.TraceProjectile(enemyShot,front,rear,2,1)==nil)
 shotCount=#shots;advance(p,2)
 check("bulwark fires exactly six radial projectiles then returns",#shots==shotCount+6 and S.GetState(p,2)=="docked")
+ready(p,2)
+local receiver=shield:GetPos()+shield:GetAngles():Forward()*12+shield:GetAngles():Up()*13+shield:GetAngles():Right()*17
+local strikeFrom,strikeTo=receiver-Vector(100,0,0),receiver+Vector(100,0,0)
+local launchHeavy=projectile(p,"explosive","weapon_d6_heavy")
+local centerHit=S.TraceProjectile(launchHeavy,rear,front,10,1)
+check("a central heavy round can pass Stvor while a covered striking plate cannot trigger",
+    (not centerHit or centerHit.support~=shield) and not S.TraceProjectile(launchHeavy,strikeFrom,strikeTo,10,0.1))
+check("another pilot's heavy round cannot launch Stvor",
+    not S.TraceProjectile(projectile(p2,"explosive","weapon_d6_heavy"),strikeFrom,strikeTo,10,1))
+local launchContact=S.TraceProjectile(launchHeavy,strikeFrom,strikeTo,10,1)
+check("Stvor's own heavy contact launches the same paid cycle only once",
+    launchContact and launchContact.support==shield
+    and S.HandleProjectile(launchHeavy,launchContact,Vector(1000,0,0)).kind=="consume"
+    and not S.HandleProjectile(launchHeavy,launchContact,Vector(1000,0,0))
+    and p:GetAmmoCount(S.Ammo)==5 and p.energy==86 and S.GetState(p,2)=="deploying")
+shotCount=#shots;advance(p,2)
+check("heavy-launched Stvor completes a six-shot volley and returns",#shots==shotCount+6 and S.GetState(p,2)=="docked")
 
-S.Assign(p,1,"resonator");ready(p,1);S.Activate(p,1);advance(p,0.5)
+S.Assign(p,1,"resonator");ready(p,1);advance(p,0.1)
 local charge=S.GetEntity(p,1)
+local socket=S.Socket(charge,1)
+local railDirect=S.TraceRail(p,socket-Vector(100,0,0),socket+Vector(100,0,0),1)
+check("owner rail can detonate a docked resonator for one payment",
+    railDirect and S.HitRail(p,railDirect) and not S.HitRail(p,railDirect)
+    and S.GetState(p,1)=="docked" and p:GetAmmoCount(S.Ammo)==5 and p.energy==82)
+ready(p,1)
+local dockedHeavy=projectile(p,"explosive","weapon_d6_heavy")
+local dockedHit=S.TraceProjectile(dockedHeavy,socket-Vector(100,0,0),socket+Vector(100,0,0),3,1)
+check("a direct own heavy hit can detonate a docked resonator once",
+    dockedHit and S.HandleProjectile(dockedHeavy,dockedHit,Vector(1000,0,0)).kind=="consume"
+    and not S.HandleProjectile(dockedHeavy,dockedHit,Vector(1000,0,0))
+    and S.GetState(p,1)=="docked" and p:GetAmmoCount(S.Ammo)==5 and p.energy==82)
+ready(p,1);S.Activate(p,1);advance(p,0.5)
 local rail=S.TraceRail(p,from,to,1)
 check("armed resonator can be triggered by the owner's rail",rail and rail.support==charge)
 check("foreign rail cannot address another player's charge",S.TraceRail(p2,from,to,1)==nil and not S.HitRail(p2,rail))
 check("world cover prevents a rail-resonator intersection",S.TraceRail(p,from,to,0.1)==nil)
 local before=#damages
-check("owner rail detonation succeeds once",S.HitRail(p,rail) and not S.HitRail(p,rail))
+check("deployed rail detonation succeeds once without another payment",
+    S.HitRail(p,rail) and not S.HitRail(p,rail) and p:GetAmmoCount(S.Ammo)==5 and p.energy==82)
 check("blast excludes allied NPCs",#damages==before+1 and damages[#damages].target==foe)
 check("detonation disarms before damage callbacks and starts return",S.GetState(p,1)=="returning" and S.TraceRail(p,from,to,1)==nil)
 advance(p,0.5);ready(p,1);S.Activate(p,1);advance(p,0.5)
@@ -351,10 +421,13 @@ local heavy=projectile(p,"explosive","weapon_d6_heavy")
 local heavyHit=S.TraceProjectile(heavy,from,to,10,1)
 check("paid heavy orb can trigger a resonator",heavyHit and S.HandleProjectile(heavy,heavyHit,Vector(1000,0,0)).kind=="consume")
 
-ready(p,3);shotCount=#shots
-check("interceptor activation requires a visible target",S.Activate(p,3))
+ready(p,3);shotCount=#shots;foe.hp=0
+check("interceptor deploys without a visible target",S.Activate(p,3))
+advance(p,0.55)
+check("deployed interceptor waits without an eligible target",S.GetState(p,3)=="active" and #shots==shotCount)
+foe.hp=100
 advance(p,2)
-check("interceptor fires exactly four shots and returns",#shots==shotCount+4 and S.GetState(p,3)=="docked")
+check("interceptor finds a later target, fires four shots and returns",#shots==shotCount+4 and S.GetState(p,3)=="docked")
 S.Assign(p,1,"reflector");ready(p,1);S.Activate(p,1);advance(p,0.4)
 S.Recall(p,1)
 local returning=S.GetEntity(p,1)

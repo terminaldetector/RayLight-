@@ -275,11 +275,16 @@ if SERVER then
         net.SendPVS(pos)
     end
 
+    local ordinaryPrimary = {weapon_d6_mg=true, weapon_d6_flak=true, weapon_d6_plasma=true}
+
     function D6_Wep.MarkShot(weapon, origin, kick)
         if not IsValid(weapon) then return end
         weapon:SetNWFloat("D6_ShotAt", CurTime())
         weapon:SetNWFloat("D6_ShotKick", math.Clamp(kick or 1, 0.15, 2))
         if origin then weapon:SetNWVector("D6_ShotOrigin", origin) end
+        if ordinaryPrimary[weapon:GetClass()] and D6_Supports and D6_Supports.OnPrimaryShot then
+            D6_Supports.OnPrimaryShot(weapon:GetOwner())
+        end
     end
 
     function D6_Wep.TrySpend(wep, ply, amount, context)
