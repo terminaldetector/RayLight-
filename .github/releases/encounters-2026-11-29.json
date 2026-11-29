@@ -1,8 +1,8 @@
 {
   "revision": "4000db59ebbffee96529646ce30f1d31d839e1c7",
   "release_tag": "abaddon-2026-11-29-encounters",
-  "release_id": null,
-  "release_mode": "draft",
+  "release_id": 462655278,
+  "release_mode": "publish",
   "addon_archive": "Abaddon-Spider-GMod.zip",
   "art_archive": "Abaddon-Spider-Blender.zip",
   "art_root": "DRMD-6DOF/art/spider/",
