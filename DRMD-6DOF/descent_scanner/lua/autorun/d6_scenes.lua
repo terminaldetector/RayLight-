@@ -5,6 +5,8 @@ D6_Scenes = {
         hint = "Войдите в настенные ворота, обойдите паука и переключите гравитацию у ящиков."},
     {id = "hopper", map = "gm_flatgrass", title = "Бой с Hopper V1",
         hint = "Уклоняйтесь от прыжка и отвечайте после посадки. Снаряд распадается при ударе о землю."},
+    {id = "sixdof", map = "gm_flatgrass", title = "Рой и бронедрон",
+        hint = "Разорвите строй роя и меняйте высоту, уходя от огня бронедрона."},
 }
 
 if CLIENT then return end
@@ -35,9 +37,7 @@ end
 local function remove(set)
     local actors = {}
     for _, ent in ipairs(set) do
-        if IsValid(ent) and (ent:GetClass() == "d6_hopper" or ent:GetClass() == "d6_spider_turret") then
-            actors[ent] = true
-        end
+        if IsValid(ent) then actors[ent] = true end
     end
     for _, class in ipairs({"d6_projectile", "d6_hopper_round"}) do
         for _, shot in ipairs(ents.FindByClass(class)) do
@@ -114,7 +114,7 @@ local function vault(ply, set)
     return own(set, D6_Session.SpawnSpider(ply, 1, perch, Vector(0, -1, 0)), "vault_spider")
 end
 
-local function hopperSite(ply)
+local function flatgrassSite(ply)
     local spawn = ents.FindByClass("info_player_start")[1] or ents.FindByClass("info_player_deathmatch")[1]
     if not IsValid(spawn) then return end
     for _, axis in ipairs({Vector(1,0,0), Vector(-1,0,0), Vector(0,1,0), Vector(0,-1,0)}) do
@@ -136,6 +136,26 @@ local function hopperSite(ply)
     end
 end
 
+local function swarmBattle(ply, set, floor, arrival)
+    local axis = Vector(arrival.x - floor.x, arrival.y - floor.y, 0):GetNormalized()
+    local side = axis:Cross(up)
+    local bossPosition = floor + axis * 790 + up * 570
+    if not own(set, SpawnD6Role("heavy_elite", bossPosition, ply), "sixdof_enforcer") then return false end
+
+    local sweep = floor + axis * 1060
+    local leader = SpawnEnemyDrone(ply, "npc_cscanner", "grav", sweep + up * 375)
+    if not own(set, leader, "sixdof_grav") then return false end
+    for _, flier in ipairs({
+        {"assault", side * 240 + up * 235},
+        {"interceptor", -side * 255 + up * 515},
+        {"artillery", axis * 125 + side * 410 + up * 470},
+    }) do
+        local role, offset = flier[1], flier[2]
+        if not own(set, SpawnD6Role(role, sweep + offset, ply), "sixdof_" .. role) then return false end
+    end
+    return true, arrival, (bossPosition - arrival):Angle()
+end
+
 local build = {
     vault = function(ply, set)
         local arrival = Vector(355, 0, 130)
@@ -143,12 +163,19 @@ local build = {
         return IsValid(vault(ply, set)), arrival, Angle(0, -13, 0)
     end,
     hopper = function(ply, set)
-        local floor, arrival = hopperSite(ply)
+        local floor, arrival = flatgrassSite(ply)
         if not floor then return false end
         local boss = own(set, D6_Session.SpawnHopper(ply, floor), "hopper")
         if not IsValid(boss) then return false end
         local direction = floor - arrival
         return true, arrival, direction:Angle()
+    end,
+    sixdof = function(ply, set)
+        local floor, arrival = flatgrassSite(ply)
+        if not floor then return false end
+        arrival = arrival + up * 240
+        if not clearAt(ply, arrival) then return false end
+        return swarmBattle(ply, set, floor, arrival)
     end,
 }
 

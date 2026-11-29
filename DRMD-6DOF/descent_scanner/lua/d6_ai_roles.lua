@@ -148,6 +148,7 @@ end
 local function releaseIntercept(npc)
     local run = npc.D6_Intercept
     if not run then return end
+    D6_Swarm.ReleaseAttack(npc,CurTime())
     local group = run.group
     if group.active == run then group.active = nil end
     group.lanes[run.lane] = nil
@@ -157,13 +158,12 @@ local function releaseIntercept(npc)
 end
 
 hook.Add("OnNPCKilled", "D6_ReleaseIntercept", releaseIntercept)
+hook.Add("D6_DroneCrossedGate","D6_ReleaseIntercept",function(npc)
+    releaseIntercept(npc)
+    npc.D6_InterceptExit=nil
+end)
 
-local function laneTrace(npc, from, to, extents)
-    return util.TraceHull({start=from, endpos=to, mins=-extents, maxs=extents,
-        filter=npc, mask=MASK_NPCSOLID_BRUSHONLY})
-end
-
-local function claimIntercept(npc, target, origin, center, radius, extents)
+local function claimIntercept(npc, target, origin, center, radius)
     local groups = interceptGroups[target]
     if not groups then
         groups = {}
@@ -185,8 +185,8 @@ local function claimIntercept(npc, target, origin, center, radius, extents)
         if not group.lanes[index] then
             local radial = (forward*sector[1] + right*sector[2] + up*sector[3]):GetNormalized()
             local goal = center + radial*radius
-            if util.IsInWorld(goal) and not laneTrace(npc, goal, goal, extents).Hit then
-                local blocked = laneTrace(npc, origin, goal, extents).Hit
+            if util.IsInWorld(goal) and not D6_Swarm.Trace(npc, goal, goal).Hit then
+                local blocked = D6_Swarm.Trace(npc, origin, goal).Hit
                 local score = origin:DistToSqr(goal) + (blocked and radius*radius*4 or 0)
                 if not cost or score < cost then lane, ray, cost = index, radial, score end
             end
@@ -206,10 +206,6 @@ local function steerTo(npc, offset, speed)
     npc.D6_DesiredVel = distance > 1 and offset/distance*math.min(speed, distance*3.2) or vector_origin
 end
 
-local function interceptSight(npc, target, origin, center)
-    return not util.TraceLine({start=origin, endpos=center, filter={npc,target}, mask=MASK_SHOT}).Hit
-end
-
 local function canCommit(run)
     if run.group.active then return false end
     for _, other in pairs(run.group.lanes) do
@@ -222,27 +218,33 @@ end
 
 -- Returns the existing dispatcher fire permission. The module still owns
 -- the socket trace, projectile, energy and cooldown, including swarm turns.
-function D6_RunInterceptor(npc, loadout, target, now)
-    npc.D6_RoleState = 1
-    local run = npc.D6_Intercept
-    if run and (run.target ~= target or not IsValid(target)) then
+function D6_RunInterceptor(npc, loadout, target, now, point)
+    npc.D6_RoleState=1
+    local run=npc.D6_Intercept
+    local rMax,speed=loadout.rangeMax or 500,loadout.speed or 750
+    if run and (run.target~=target or not IsValid(target)) then
+        if run.phase=="pass" or run.phase=="recover" then
+            npc.D6_InterceptExit=run.ray
+            npc.D6_InterceptRetryAt=now+.54
+        end
         releaseIntercept(npc)
-        npc.D6_InterceptRetryAt = nil
-        run = nil
+        run=nil
     end
-    if not IsValid(target) then
-        npc.D6_InterceptRetryAt = nil
-        return false
+    if npc.D6_InterceptExit then
+        if now<(npc.D6_InterceptRetryAt or 0) then
+            npc.D6_RoleState=2
+            npc.D6_DesiredVel=npc.D6_InterceptExit*speed*.55
+            return false
+        end
+        npc.D6_InterceptExit=nil
     end
+    if not IsValid(target) then return false end
 
-    npc.D6_RoleState = 2
-    local origin, center = npc:GetPos(), target:WorldSpaceCenter()
-    local rMax = loadout.rangeMax or 500
-    local radius, speed = rMax*.86, loadout.speed or 750
-    local hull = math.max(14, 16*(loadout.scale or 1)*(loadout.collisionScale or 1))
-    local extents = Vector(hull,hull,hull)
+    npc.D6_RoleState=2
+    local origin,center=npc:WorldSpaceCenter(),point or target:WorldSpaceCenter()
+    local radius=rMax*.86
     if not run and now >= (npc.D6_InterceptRetryAt or 0) then
-        run = claimIntercept(npc, target, origin, center, radius, extents)
+        run = claimIntercept(npc,target,origin,center,radius)
         npc.D6_InterceptRetryAt = now + .36
     end
     if not run then
@@ -252,19 +254,16 @@ function D6_RunInterceptor(npc, loadout, target, now)
 
     local distanceSqr = origin:DistToSqr(center)
     local tooClose = distanceSqr < (math.min(loadout.rangeMin or 250, rMax*.55)*.75)^2
-    local canSee = distanceSqr <= rMax*rMax and interceptSight(npc, target, origin, center)
+    local canSee=distanceSqr<=rMax*rMax and D6_EnemyAI.CanSee(npc,target,origin)
     if run.phase == "windup" then
-        if now >= run.untilTime and canSee and not tooClose then
-            local side = run.group.heading:Right()*(sectors[run.lane][2] < 0 and -1 or 1)
-            local exit = center + target:GetVelocity()*.16 + side*radius*.42
-            local direction = (exit-origin):GetNormalized()
-            if not laneTrace(npc, origin, origin + direction*115, extents).Hit then
-                endInterceptWarning(npc)
-                run.phase, run.untilTime, run.direction = "pass", now + passTime, direction
-            end
+        if now>=run.untilTime and canSee and not tooClose and D6_Swarm.HoldsAttack(npc,target,now)
+            and not D6_Swarm.Trace(npc,origin,origin+run.direction*120).Hit then
+            endInterceptWarning(npc)
+            run.phase,run.untilTime="pass",now+passTime
         end
     end
-    if run.phase == "pass" and now < run.untilTime and canSee and not tooClose then
+    if run.phase=="pass" and now<run.untilTime and canSee and not tooClose and D6_Swarm.HoldsAttack(npc,target,now)
+        and not D6_Swarm.Trace(npc,origin,origin+run.direction*115).Hit then
         npc.D6_RoleState = 3
         npc.D6_DesiredVel = run.direction*speed
         run.goal = origin + run.direction*radius
@@ -273,7 +272,9 @@ function D6_RunInterceptor(npc, loadout, target, now)
     if (run.phase == "windup" and (now >= run.untilTime or not canSee or tooClose)) or run.phase == "pass" then
         -- Hide a cancelled warning immediately, then clear the lane of fire.
         if run.phase == "windup" then endInterceptWarning(npc) end
-        run.phase, run.untilTime, run.group.active = "recover", now + recoveryTime, nil
+        run.phase,run.untilTime,run.group.active="recover",now+recoveryTime,nil
+        run.recoverGoal=center+run.ray*radius*1.22
+        D6_Swarm.ReleaseAttack(npc,now)
     end
     if run.phase == "recover" and now >= run.untilTime then
         releaseIntercept(npc)
@@ -281,22 +282,26 @@ function D6_RunInterceptor(npc, loadout, target, now)
         return false
     end
 
-    local goal = center + run.ray*radius*(run.phase == "recover" and 1.22 or 1)
+    local goal=run.recoverGoal or center+run.ray*radius
     run.goal = goal
     if run.phase == "approach" then
         if now >= (run.nextLaneCheck or 0) then
             run.nextLaneCheck = now + .45
-            if not util.IsInWorld(goal) or laneTrace(npc, goal, goal, extents).Hit then
+            if not util.IsInWorld(goal) or D6_Swarm.Trace(npc, goal, goal).Hit then
                 releaseIntercept(npc)
                 return false
             end
         end
         if canSee and not tooClose and origin:DistToSqr(goal) < 110^2 and npc:GetVelocity():LengthSqr() < 450^2 then
             run.ready = run.ready or now
-            if canCommit(run) then
-                run.group.active, run.ready = run, nil
-                run.phase, run.untilTime = "windup", now + windupTime
-                D6_Patterns.Warn(npc, center, windupTime, false)
+            local side=run.group.heading:Right()*(sectors[run.lane][2]<0 and -1 or 1)
+            local direction=(center+target:GetVelocity()*.16+side*radius*.42-origin):GetNormalized()
+            if canCommit(run) and not D6_Swarm.Trace(npc,origin,origin+direction*115).Hit
+                and D6_Swarm.ReserveAttack(npc,target,now,windupTime+passTime+.13) then
+                run.group.active,run.ready=run,nil
+                run.direction=direction
+                run.phase,run.untilTime="windup",now+windupTime
+                D6_Patterns.Warn(npc,center,windupTime,false)
             end
         else
             run.ready = nil

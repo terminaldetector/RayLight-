@@ -166,3 +166,13 @@ function D.Muzzle(ent, slot, fallback)
     if not point then return fallback or ent:GetPos() end
     return D.Socket(ent,point,D.PortBank(ent,guns[slot] and slot or 1))
 end
+
+-- The Enforcer alternates tubes within each gun bank; both simulation and
+-- warning rendering use the active tube's articulated socket.
+function D.EnforcerMuzzle(ent, rockets, wave, side)
+    local x,y,z=29.2,24.2+(wave%2==0 and 2.51 or -2.51),.4
+    if rockets then x,y,z=14.8,14.45+(wave-2)*4.15,22.15 end
+    local port=side<0 and "left" or "right"
+    local bank=rockets and ("rockets_"..port) or port
+    return D.Socket(ent,{x,-side*y,z},bank),bank
+end

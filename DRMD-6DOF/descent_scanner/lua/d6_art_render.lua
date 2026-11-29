@@ -192,7 +192,7 @@ function A.DrawDrone(variant, pos, ang, power, animated, factor, ent)
     end
 end
 
-local proxies, gravityProps = {}, {}
+local proxies, gravityProps, volleyPreviews = {}, {}, {}
 local function drawAssigned(ent, flags)
     local variant = ent:GetNW2String("D6_ArtVariant", "")
     local projectile = ent:GetNWString("D6_ProjectileArt", "")
@@ -211,6 +211,12 @@ local function drawAssigned(ent, flags)
         end
         local charge = math.max(0, ent:GetNWFloat("D6_ThreatAt", 0) - CurTime())
         local power = charge > 0 and (0.72 + math.abs(math.sin(CurTime()*23))*0.38) or 0.70
+        local fireUntil = ent:GetNW2Float("D6_BossFireUntil", 0)
+        local readyAt = ent:GetNW2Float("D6_BossRecover", 0)
+        if charge <= 0 and CurTime() > fireUntil and CurTime() < readyAt then
+            local recharge = math.TimeFraction(fireUntil, readyAt, CurTime())
+            power = Lerp(recharge, 0.22, 0.70)
+        end
         if variant == "grav" then power = power + ent:GetNW2Int("D6_GravityLoad",0)*0.04 end
         A.DrawDrone(variant,pos,ang,power,true,nil,ent)
         return
@@ -248,7 +254,7 @@ timer.Create("D6_ArtDiscover", 0.25, 0, function()
     end
 end)
 hook.Add("EntityRemoved", "D6_ArtForget", function(ent)
-    proxies[ent], gravityProps[ent] = nil, nil
+    proxies[ent], gravityProps[ent], volleyPreviews[ent] = nil, nil, nil
 end)
 hook.Add("ShutDown", "D6_DestroyMeshes", function()
     for _, model in pairs(meshCache) do
@@ -443,6 +449,62 @@ hook.Add("PostDrawTranslucentRenderables", "D6_ArtMovement", function(depth, sky
     end
 end)
 
+net.Receive("D6_VolleyPreview", function()
+    local ent, origin, aim = net.ReadEntity(), net.ReadVector(), net.ReadVector()
+    local fireAt, windup, interval = net.ReadFloat(), net.ReadFloat(), net.ReadFloat()
+    local rockets, count = net.ReadBool(), net.ReadUInt(3)
+    if not IsValid(ent) or count == 0 then return end
+    local waves, slots = {}, {}
+    for wave = 1, count do
+        slots[wave] = net.ReadUInt(4)
+        local markers = {}
+        for i = 1, net.ReadUInt(5) do markers[i] = {crossing=net.ReadVector()} end
+        waves[wave] = markers
+    end
+    local frame = (aim-origin):Angle()
+    volleyPreviews[ent] = {waves=waves, slots=slots, rockets=rockets, fireAt=fireAt, windup=windup, interval=interval,
+        origin=origin, right=frame:Right(), up=frame:Up(), size=math.Clamp(origin:Distance(aim)*.007, 4, 11)}
+end)
+
+local function drawVolleyPreviews(now)
+    for ent, preview in pairs(volleyPreviews) do
+        local elapsed = now-preview.fireAt
+        local wave = elapsed < 0 and 1 or (preview.interval > 0 and 2+math.floor(elapsed/preview.interval) or 2)
+        local markers = preview.waves[wave]
+        if not IsValid(ent) or not markers or ent:GetNW2Float("D6_VolleyCancelled", -1) == preview.fireAt
+            or (D6_ActorDestruction and D6_ActorDestruction.Progress(ent)) then
+            volleyPreviews[ent] = nil
+            continue
+        end
+        if ent:IsDormant() or EyePos():DistToSqr(preview.origin)>3200^2 then continue end
+        local remaining = (wave-1)*preview.interval-elapsed
+        local progress = 1-math.Clamp(remaining/(wave==1 and preview.windup or preview.interval),0,1)
+        local hot = Color(255,163+progress*53,96,125+progress*85)
+        local tail = Color(255,134,73,70+progress*45)
+        local size = preview.size*(1.35-progress*.35)
+        render.SetMaterial(trail)
+        local slot = preview.slots[wave]
+        local muzzle = slot ~= 0 and D6_Drones.Muzzle(ent,slot)
+        for i,marker in ipairs(markers) do
+            local from = muzzle or D6_Drones.EnforcerMuzzle(ent,preview.rockets,wave,i==1 and -1 or 1)
+            local pos = LerpVector(.69,from,marker.crossing)
+            if now >= (marker.nextProbe or 0) or not marker.source or from:DistToSqr(marker.source)>8^2 then
+                local obstruction = util.TraceLine({start=from,endpos=pos,filter=ent,mask=MASK_SOLID_BRUSHONLY})
+                marker.blocked = obstruction.Hit or obstruction.StartSolid
+                marker.source, marker.nextProbe = from, now+.09
+            end
+            if marker.blocked then continue end
+            local right, up = preview.right*size, preview.up*size
+            local direction = (marker.crossing-from):GetNormalized()
+            render.DrawBeam(pos-direction*(16+progress*22),pos,1.5,0,1,tail)
+            render.DrawBeam(pos-right,pos+up,1.7,0,1,hot)
+            render.DrawBeam(pos+up,pos+right,1.7,0,1,hot)
+            render.DrawBeam(pos+right,pos-up,1.7,0,1,hot)
+            render.DrawBeam(pos-up,pos-right,1.7,0,1,hot)
+        end
+    end
+end
+
 local arcShots={}
 net.Receive("D6_ArcDischarge",function()
     local start,finish,hit,optic=net.ReadVector(),net.ReadVector(),net.ReadBool(),net.ReadBool()
@@ -456,6 +518,7 @@ end)
 hook.Add("PostDrawTranslucentRenderables", "D6_ArtThreats", function(depth, sky)
     if depth or sky then return end
     local now = CurTime()
+    drawVolleyPreviews(now)
     for ent in pairs(proxies) do
         if not IsValid(ent) then continue end
         local threatAt = ent:GetNWFloat("D6_ThreatAt", 0)
@@ -478,7 +541,7 @@ hook.Add("PostDrawTranslucentRenderables", "D6_ArtThreats", function(depth, sky)
             for i=first,last do
                 local source=D6_Drones.Muzzle(ent,i)
                 flash(source,color,(18+8*math.abs(math.sin(remaining*26)))*scale,154)
-                if not thermal and mode~=3 then
+                if not volleyPreviews[ent] and not thermal and mode~=3 then
                     render.SetMaterial(trail)
                     render.DrawBeam(source,endPos,1.55,0,1,Color(color.r,color.g,color.b,118))
                 end
@@ -489,6 +552,7 @@ hook.Add("PostDrawTranslucentRenderables", "D6_ArtThreats", function(depth, sky)
         if art.mesh == "combine_elite" then cursor = ent:GetPos() + (ent:GetForward()*26.7 + ent:GetUp()*1.03)*scale end
         if art.guns and art.mesh~="combine_elite" then cursor=D6_Drones.Muzzle(ent,1,cursor) end
         flash(cursor, ink, 29*scale + math.abs(math.sin(remaining*25))*19, 130 + 60*math.abs(math.sin(remaining*17)))
+        if volleyPreviews[ent] then continue end
         local aim = ent:GetNWVector("D6_ThreatAim", cursor)
         render.SetMaterial(trail)
         render.DrawBeam(cursor, aim, 2.3, 0, 1, Color(ink.r, ink.g, ink.b, 72 + 54*math.abs(math.sin(remaining*19))))

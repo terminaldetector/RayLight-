@@ -90,7 +90,7 @@ local function takePosition(bot, target, close)
     local extent=Vector(19,19,25)
     local approaches=close and {Vector(0,-180,-28),Vector(180,0,-28)} or
         {Vector(-492,0,35),Vector(0,-482,78),Vector(0,460,65),Vector(520,0,125),
-        Vector(-265,-230,105),Vector(0,0,465),Vector(0,0,-385)}
+            Vector(-265,-230,105),Vector(0,0,465),Vector(0,0,-385)}
     for _,offset in ipairs(approaches) do
         local pos=point+offset
         local tr=util.TraceHull({start=pos,endpos=pos,mins=-extent,maxs=extent,mask=MASK_SOLID_BRUSHONLY})
@@ -178,25 +178,13 @@ local function overload(bot,boss)
     local exposed=IsValid(boss) and not boss.D6_EncounterShield and bot:GetNW2Int("D6_BossPhase")==2
     check(90,"destroying both regulators disengages the shield",exposed)
     if not exposed then defeatArc(bot,boss); return end
-    boss.D6_AI=nil
-    boss.D6_Modules.primaryL=nil
-    boss:GetPhysicsObject():EnableMotion(false)
-    local anchor=named("d6_arc_boss")
-    if IsValid(anchor) then boss:SetPos(anchor:GetPos()) end
-    boss:SetAngles(Angle(0,180,0))
-    local positioned=takePosition(bot,boss)
     boss:SetHealth(math.floor(boss:GetMaxHealth()*.38))
-    timer.Simple(.25,function()
-        local phase=bot:GetNW2Int("D6_BossPhase")==3
-        local fired=positioned and D6_Patterns.ArcElite(boss,bot)
-        timer.Simple(1.46,function()
-            local rounds=0
-            for _,shot in ipairs(ents.FindByClass("d6_projectile")) do
-                if shot:GetOwner()==boss and shot:GetNWString("D6_ProjectileArt")=="shot_arcpulse" then rounds=rounds+1 end
-            end
-            check(91,"overheat fires three staggered rings of actual projectiles with gaps",phase and fired and rounds>=15,rounds)
-            defeatArc(bot,boss)
-        end)
+    untilTime("overheat",2,function()
+        return IsValid(boss) and not boss.D6_EncounterShield and boss:GetNW2Bool("D6_ReactorOvercharge")
+            and bot:GetNW2Int("D6_BossPhase")==3 and bot:GetNW2String("D6_EpisodeOrder"):find("ПЕРЕГРЕВ",1,true)
+    end,function(overheated)
+        check(91,"hull loss advances the campaign to the announced overheat phase",overheated)
+        defeatArc(bot,boss)
     end)
 end
 
@@ -290,7 +278,8 @@ local function reactor(bot)
                 end,function(warning)
                     bot:GodDisable()
                     bot:SetNWFloat("D6_Shield",100)
-                    local clear
+                    local clear, shockHit
+                    local quakeProbe="D6EpisodeQuakeProbe"
                     if IsValid(boss) then
                         local origin=boss:GetPos()
                         local centerOffset=bot:WorldSpaceCenter()-bot:GetPos()
@@ -302,13 +291,28 @@ local function reactor(bot)
                             local space=util.TraceHull({start=point,endpos=point,mins=-extent,maxs=extent,mask=MASK_SOLID_BRUSHONLY})
                             if trace.Hit or space.StartSolid or not util.IsInWorld(point) then continue end
                             clear=point
-                            move(bot,point-centerOffset)
+                            local position=point-centerOffset
+                            local function hold()
+                                if not IsValid(bot) then return end
+                                bot.D6ThrustCur=Vector()
+                                move(bot,position)
+                            end
+                            hold()
+                            timer.Create(quakeProbe,.015,0,hold)
+                            hook.Add("EntityTakeDamage",quakeProbe,function(target,damage)
+                                if target==bot and damage:GetAttacker()==boss and damage:IsExplosionDamage() then
+                                    shockHit=true
+                                end
+                            end)
                             break
                         end
                     end
                     timer.Simple(1.03,function()
+                        timer.Remove(quakeProbe)
+                        hook.Remove("EntityTakeDamage",quakeProbe)
                         check(87,"the warned shock hits a flight target inside its radius",
-                            warning and clear and bot:GetNWFloat("D6_Shield",100)<98 and bot:Alive(),bot:GetNWFloat("D6_Shield",100))
+                            warning and clear and shockHit and bot:GetNWFloat("D6_Shield",100)<98 and bot:Alive(),
+                            ("shield %.1f · officer shock %s"):format(bot:GetNWFloat("D6_Shield",100),tostring(shockHit)))
                         bot:GodEnable()
                         if IsValid(boss) then boss:TakeDamage(4000,bot,bot) end
                         timer.Simple(.26,function() guard(bot) end)

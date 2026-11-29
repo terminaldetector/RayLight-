@@ -359,6 +359,14 @@ if SERVER then
         if not clearance.Hit then return dest end
     end
 
+    function D6_Wep.ProjectileMotion(ent)
+        local state=tracked[ent]
+        if not state or not ent.D6_Impact then return end
+        local body=not state.velocity and ent:GetPhysicsObject()
+        local velocity=state.velocity or (IsValid(body) and body:GetVelocity())
+        if velocity then return state.last,velocity,state.extents.x end
+    end
+
     -- One segment arbitrates map collision, portals and support devices. A support
     -- never wins through a wall or an earlier portal; failed/empty devices are inert.
     -- collision is supplied only from the deferred VPhysics contact wrapper below.

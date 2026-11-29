@@ -82,12 +82,8 @@ local WHEATLEY_DRIFT_CD = 0.6    -- Интервал смены случайно
 local CHOPPER_SCALE     = 0.9
 local CHOPPER_HP        = 400
 local CHOPPER_ARMOR     = 0.7    -- Входящий урон × 0.7 (30% резист)
-local CHOPPER_BURST_RPM = 10     -- Выстрелов в очереди
-local CHOPPER_BURST_CD  = 0.1    -- Интервал между выстрелами очереди (сек)
-local CHOPPER_RELOAD_CD = 2.5    -- Пауза между очередями (сек)
-local CHOPPER_BULLET_DMG = 10
-local CHOPPER_TURN_RATE = 1.5    -- Скорость поворота (< у обычных дронов 7)
-local CHOPPER_HOVER_DIST = 600   -- Предпочтительная дистанция от игрока
+local chopperFlight = {standoff=660,speed=490,lateral=290,vertical=125,rate=1.2,
+    angPower=185,angMax=132,bankGain=.91,bankMax=45,hull=30,strafe=320}
 
 -- Манхок-камикадзе
 local MANHACK_HP        = 30
@@ -374,8 +370,7 @@ end)
 -- ╔═══════════════════════════════════════════════════════╗
 -- ║  3. ВЕРТУШКА-ПУЛЕМЁТ  (chopper)                      ║
 -- ║  Базовый класс: npc_cscanner (крупный масштаб)        ║
--- ║  Поведение: зависает на CHOPPER_HOVER_DIST, медленно  ║
--- ║  разворачивается к игроку, стреляет очередями.        ║
+-- ║  Выполняет проход с пулемётной очередью и уходит.      ║
 -- ║  30% резист урону (моделируется через EntityTakeDmg). ║
 -- ╚═══════════════════════════════════════════════════════╝
 -- =========================================================
@@ -397,75 +392,9 @@ end)
 -- ── Think: зависание, медленный поворот, очереди ─────────
 hook.Add("Think", "D6Frags_ChopperAI", function()
     for _, npc in ipairs(D6_Actors.GetAll()) do
-        if not IsValid(npc) or npc.D6_Variant ~= "chopper" then continue end
-
-        local myPos = npc:GetPos()
-        local phys  = npc:GetPhysicsObject()
-        if not IsValid(phys) then continue end
-
-        local enemy,enemyPos=D6_EnemyAI.ObserveFlight(npc,phys,3000,150)
-        if not IsValid(enemy) then continue end
-        local dist     = myPos:Distance(enemyPos)
-        local dirToEnemy = (enemyPos - myPos):GetNormalized()
-
-        -- ── Удержание дистанции (зависание) ───────────────
-        local hoverVel = Vector(0, 0, 0)
-        if dist < CHOPPER_HOVER_DIST then
-            -- Слишком близко — отступаем назад
-            hoverVel = -dirToEnemy * 200
-        elseif dist > CHOPPER_HOVER_DIST + 200 then
-            -- Слишком далеко — сближаемся медленно
-            hoverVel = dirToEnemy * 180
-        end
-        -- Выравниваем по высоте с дроном игрока
-        hoverVel.z = hoverVel.z + (enemyPos.z - myPos.z) * 0.5
-
-        local curVel = phys:GetVelocity()
-        phys:SetVelocity(LerpVector(FrameTime() * 2.5, curVel, hoverVel))
-
-        -- ── Медленный поворот к врагу (CHOPPER_TURN_RATE < 7) ─
-        local wantAng = dirToEnemy:Angle()
-        -- Небольшой крен в сторону виража
-        local sideSpeed = npc:GetRight():Dot(phys:GetVelocity())
-        wantAng.r = math.Clamp(sideSpeed * -0.05, -25, 25)
-
-        npc:SetAngles(LerpAngle(FrameTime() * CHOPPER_TURN_RATE,
-                                npc:GetAngles(), wantAng))
-
-        -- ── Звук ротора (каждые 0.4 сек) ─────────────────
-        if CurTime() > (npc.D6_RotorTimer or 0) then
-            npc.D6_RotorTimer = CurTime() + 0.4
-            npc:EmitSound("npc/attack_helicopter/aheli_strafe" ..
-                math.random(1, 2) .. ".wav", 80, 95)
-        end
-
-        -- ── Стрельба очередями ─────────────────────────────
-        if npc.D6_InReload then continue end
-
-        if CurTime() > (npc.D6_NextShot or 0) then
-            if D6_Patterns.AimVolley(npc,enemy,1,"kinetic",1780,CHOPPER_BULLET_DMG,nil,math.Rand(-.025,.025)) then
-                npc:EmitSound("weapons/rpg/rocketfire1.wav", 75, 140)
-
-                npc.D6_BurstLeft = (npc.D6_BurstLeft or CHOPPER_BURST_RPM) - 1
-                npc.D6_NextShot  = CurTime() + CHOPPER_BURST_CD
-
-                -- Конец очереди → перезарядка
-                if npc.D6_BurstLeft <= 0 then
-                    npc.D6_InReload  = true
-                    npc.D6_BurstLeft = CHOPPER_BURST_RPM
-
-                    timer.Simple(CHOPPER_RELOAD_CD, function()
-                        if IsValid(npc) then
-                            npc.D6_InReload = false
-                            npc.D6_NextShot = CurTime() + 0.1
-                        end
-                    end)
-                end
-            end
-        end
-
-        -- Гасим физическое вращение
-        phys:AddAngleVelocity(-phys:GetAngleVelocity() * 0.25)
+        if npc.D6_Variant ~= "chopper" then continue end
+        local physics=npc:GetPhysicsObject()
+        if IsValid(physics) then D6_Patterns.FlyAttack(npc,physics,chopperFlight,D6_Patterns.Gunship) end
     end
 end)
 

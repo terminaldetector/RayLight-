@@ -3,7 +3,7 @@ AddCSLuaFile("cl_init.lua")
 include("shared.lua")
 
 local trace = CreateConVar("d6_hopper_trace", "0", FCVAR_NONE, "Log Hopper phase, landing plan and projectile launch")
-local tactics = CreateConVar("d6_hopper_tactics", "1", FCVAR_ARCHIVE, "Lead observed movement and consider alternate supported landing sites", 0, 1)
+local tactics = CreateConVar("d6_hopper_tactics", "1", FCVAR_ARCHIVE, "Lead visible targets with ground rounds and plan alternate supported landing sites", 0, 1)
 local health = 1800
 local windupTime = 0.32
 local fireInterval = 1.28
@@ -271,9 +271,21 @@ function ENT:TryGroundFire(now, observation)
     local delta = observation.point - socket.Pos
     if delta:LengthSqr() < 64 or delta:Dot(self:GetForward()) <= 0 then return false end
 
-    local direction = delta:GetNormalized()
     if not D6_EnemyAI.CanSee(self,target,socket.Pos)
         or not D6_EnemyAI.Clear(self,socket.Pos,observation.point,target,6) then return false end
+    if tactics:GetBool() and observation.velocity then
+        local velocity = observation.velocity
+        local lead = velocity * math.min(delta:Length() / projectileSpeed, 0.42)
+        if lead:LengthSqr() > 245^2 then lead = lead:GetNormalized() * 245 end
+        local projected = observation.point + lead
+        local predicted = projected - socket.Pos
+        -- Use the original sighted line when the projected 3D lane is closed.
+        if lead:LengthSqr() >= 1 and predicted:Dot(self:GetForward()) > 8
+            and util.IsInWorld(projected) and D6_EnemyAI.Clear(self, socket.Pos, projected, target, 6) then
+            delta = predicted
+        end
+    end
+    local direction = delta:GetNormalized()
     local clearance = Vector(12, 12, 12)
     local muzzle = util.TraceHull({
         start = self:LocalToWorld(Vector(0, 0, 645)), endpos = socket.Pos + direction * 16,

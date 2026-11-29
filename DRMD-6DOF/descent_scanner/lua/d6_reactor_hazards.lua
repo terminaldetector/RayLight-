@@ -10,6 +10,7 @@ if CLIENT then
     local cold = Color(106, 213, 255)
     local hot = Color(255, 121, 67)
     local ignition = Color(255, 229, 191)
+    local gapInk = Color(123, 240, 194, 210)
     net.Receive(channel, function()
         local id = net.ReadUInt(16)
         local kind = net.ReadUInt(2)
@@ -20,19 +21,24 @@ if CLIENT then
 
         local phase = net.ReadUInt(2)
         local live = net.ReadBool()
-        local duration = net.ReadFloat()
+        local firstAt = net.ReadFloat()
+        local beat = net.ReadFloat()
         local radius = net.ReadUInt(6)
         local lanes = {}
         for i = 1, net.ReadUInt(5) do
-            lanes[i] = {net.ReadVector(), net.ReadVector()}
+            lanes[i] = {net.ReadVector(), net.ReadVector(), net.ReadUInt(2)}
         end
+        local gap = net.ReadBool() and {net.ReadVector(), net.ReadVector()} or nil
 
         signals[id] = {
             kind = kind,
             phase = phase,
             live = live,
-            untilTime = CurTime() + duration,
+            firstAt = firstAt,
+            beat = beat,
+            untilTime = firstAt + beat * (kind == ring and 2 or kind == fan and 1 or 0),
             lanes = lanes,
+            gap = gap,
             radius = radius
         }
     end)
@@ -50,21 +56,37 @@ if CLIENT then
             local ink = signal.phase == survey and cold or hot
             local pulse = .68 + .32 * math.sin(now * (t < .28 and 31 or 14))
             local width = signal.radius * 2
+            local nextWave = signal.beat > 0 and math.max(1, math.floor((now - signal.firstAt) / signal.beat) + 2) or 0
             for _, lane in ipairs(signal.lanes) do
+                if lane[3] > 0 and lane[3] < nextWave then continue end
                 local a, b = lane[1], lane[2]
                 render.SetMaterial(line)
                 if signal.live then
                     render.DrawBeam(a, b, width, 0, 1, Color(ink.r, ink.g, ink.b, 150 + pulse * 55))
                     render.DrawBeam(a, b, math.max(2, width * .25), 0, 1, ignition)
                 else
-                    render.DrawBeam(a, b, width, 0, 1, Color(ink.r, ink.g, ink.b, (signal.kind == beam and 25 or 12) * pulse))
-                    render.DrawBeam(a, b, signal.kind == beam and 3 or 1.6, 0, 1, Color(ink.r, ink.g, ink.b, 88 + pulse * 68))
+                    local emphasis = lane[3] <= nextWave and 1 or .53
+                    render.DrawBeam(a, b, width, 0, 1, Color(ink.r, ink.g, ink.b, (signal.kind == beam and 32 or 16) * pulse * emphasis))
+                    render.DrawBeam(a, b, signal.kind == beam and 3 or 1.6, 0, 1,
+                        Color(ink.r, ink.g, ink.b, (88 + pulse * 68) * emphasis))
                 end
 
                 render.SetMaterial(glow)
-                local flash = signal.live and width * 2.3 or 7 + pulse * 6
+                local flash = signal.live and width * 2.3 or 5 + pulse * 4
                 render.DrawSprite(b, flash, flash, Color(ink.r, ink.g, ink.b, 160 * pulse))
                 if signal.kind == beam then render.DrawSprite(a, flash, flash, ink) end
+            end
+            if signal.gap then
+                local a, b = signal.gap[1], signal.gap[2]
+                local delta = b-a
+                render.SetMaterial(line)
+                local flash = Color(gapInk.r, gapInk.g, gapInk.b, gapInk.a * pulse)
+                for step = 2, 7 do
+                    local t0 = step / 8
+                    render.DrawBeam(a+delta*t0, a+delta*(t0+.0625), 2.2, 0, 1, flash)
+                end
+                render.SetMaterial(glow)
+                render.DrawSprite(b, 17, 17, gapInk)
             end
         end
     end)
@@ -79,11 +101,7 @@ local segments = {
     [egress] = {beam}
 }
 
-local rest = {
-    [survey] = 3.6,
-    [breach] = 3.15,
-    [egress] = 4.5
-}
+local egressRest = 3.75
 
 local tau = math.pi * 2
 local function pilot(state, ply)
@@ -113,12 +131,19 @@ local function send(record, attack, kind, live, duration)
     if kind ~= 0 then
         net.WriteUInt(record.phase, 2)
         net.WriteBool(live)
-        net.WriteFloat(duration)
+        net.WriteFloat(CurTime() + duration)
+        net.WriteFloat(attack.beat or 0)
         net.WriteUInt(attack.radius, 6)
         net.WriteUInt(#attack.lanes, 5)
         for _, lane in ipairs(attack.lanes) do
             net.WriteVector(lane[1])
             net.WriteVector(lane[2])
+            net.WriteUInt(lane[3] or 0, 2)
+        end
+        net.WriteBool(attack.gapGuide ~= nil)
+        if attack.gapGuide then
+            net.WriteVector(attack.gapGuide[1])
+            net.WriteVector(attack.gapGuide[2])
         end
     end
 
@@ -132,6 +157,7 @@ function H.Reset(state)
     for shot in pairs(record.shots) do
         if IsValid(shot) then shot:Remove() end
     end
+    if IsValid(state.core) then state.core:SetNW2Float("D6_ReactorStaggerUntil", 0) end
 
     state.hazards = nil
 end
@@ -173,7 +199,7 @@ local function banks(state, record)
         local forward = angle:Forward()
         local axis = number % 2 == 0 and angle:Right() or angle:Up()
         local radius = escape and 13 or 19
-        for _, offset in ipairs(escape and {0} or {-42, 42}) do
+        for _, offset in ipairs(escape and {0} or {-58, 58}) do
             local start = origin + axis * offset
             local lane = clip(state, start, start + forward * 1390, radius)
             if lane then lanes[#lanes + 1] = lane end
@@ -224,38 +250,67 @@ local function directions(kind, angles, gap, wave, spin)
     return dirs
 end
 
+local function openingGuide(state, origin, angles, range, firstGap)
+    local forward, right, up = angles:Forward(), angles:Right(), angles:Up()
+    for offset = 0, 11 do
+        local gap = (firstGap + offset) % 12
+        local heading = (gap + 1) * tau / 12
+        local side = right * math.cos(heading) + up * math.sin(heading)
+        local direction = (forward + side * .34):GetNormalized()
+        local lane = clip(state, origin, origin + direction * range, 23)
+        if lane and lane[2]:DistToSqr(origin) >= (range * .68)^2 then return gap, lane end
+    end
+    return firstGap
+end
+
+local function lockedAim(origin, target, center)
+    local lead = (target.D6Vel or target:GetVelocity()) * .19
+    local spread = lead:Length()
+    if spread > 112 then lead = lead * (112 / spread) end
+    local wanted = center + lead
+    if util.TraceLine({start=origin, endpos=wanted, mask=MASK_SOLID_BRUSHONLY}).Hit then return center end
+    return wanted
+end
+
 local function barrage(state, record, kind, target)
     if not IsValid(state.core) or not IsValid(target) then return end
-    local aim = target:WorldSpaceCenter()
-    local origin = port(state.core, aim)
+    local center = target:WorldSpaceCenter()
+    local origin = port(state.core, center)
     local path = util.TraceLine({
         start = origin,
-        endpos = aim,
+        endpos = center,
         mask = MASK_SOLID_BRUSHONLY
     })
 
-    if path.Hit or aim:DistToSqr(origin) < 100 ^ 2 then return end
+    if path.Hit or center:DistToSqr(origin) < 100 ^ 2 then return end
+    local aim = lockedAim(origin, target, center)
     local angles = (aim - origin):Angle()
     local gap, spin = random(record, 12), record.cycle % 2 == 0 and 1 or -1
+    local guide
+    local previewRange = math.Clamp(origin:Distance(aim) + 155, 340, 2000)
+    if kind == ring then gap, guide = openingGuide(state, origin, angles, previewRange * .87, gap) end
     local lanes, shots = {}, {}
+    local radius = kind == ring and 6 or 4
     for wave = 1, kind == ring and 3 or 2 do
-        shots[wave] = directions(kind, angles, gap, wave, spin)
-    end
-
-    local preview = table.Copy(shots[1])
-    if kind == ring then preview[#preview + 1] = angles:Forward() end
-    for _, dir in ipairs(preview) do
-        local lane = clip(state, origin, origin + dir * 235, 2)
-        if lane then lanes[#lanes + 1] = lane end
+        local paths = directions(kind, angles, gap, wave, spin)
+        shots[wave] = paths
+        for _, dir in ipairs(paths) do
+            local lane = clip(state, origin, origin + dir * previewRange, radius)
+            if lane then
+                lane[3] = wave
+                lanes[#lanes + 1] = lane
+            end
+        end
     end
 
     if #lanes == 0 then return end
     return {
         kind = kind,
         lanes = lanes,
+        gapGuide = guide,
         origin = origin,
-        radius = 5,
-        windup = kind == ring and 1.05 or .77,
+        radius = radius,
+        windup = kind == ring and 1.18 or .89,
         shots = shots,
         damage = kind == ring and 17 or 14,
         wave = 1,
@@ -312,9 +367,12 @@ local function damageLane(state, attack)
     for _, ply in ipairs(player.GetAll()) do
         if attack.hit[ply] or not pilot(state, ply) then continue end
         local center = ply:WorldSpaceCenter()
+        local mins, maxs = D6_Spatial.PlayerHull(ply)
+        local half = (maxs-mins)*.5
         for _, lane in ipairs(attack.lanes) do
             local distance, point = util.DistanceToLine(lane[1], lane[2], center)
-            if distance > attack.radius + 12 then continue end
+            local normal = (center-point):GetNormalized()
+            if distance > attack.radius + D6_Spatial.Clearance(normal, half) then continue end
             local trace = util.TraceLine({
                 start = lane[1],
                 endpos = point,
@@ -337,8 +395,29 @@ local function damageLane(state, attack)
     end
 end
 
+local function recovery(state, phase)
+    if phase == survey then return 2.75 - .5 * state.disabled / math.max(1, state.total) end
+    if phase == breach then return 2.30 - .56 * (1 - state.core:GetHealthFraction()) end
+    return egressRest
+end
+
+function H.Counter(state, damage)
+    local record = state.hazards
+    local attack = record and record.pending
+    local now = CurTime()
+    if state.phase ~= breach or not attack or attack.started or now >= attack.at then return end
+    attack.reactorDamage = (attack.reactorDamage or 0) + damage
+    if attack.reactorDamage < state.profile.counter then return end
+    send(record, attack, 0)
+    record.pending = nil
+    record.nextAt = now + 3.15
+    state.core:SetNW2Float("D6_ReactorStaggerUntil", record.nextAt)
+    sound.Play("ambient/energy/spark4.wav", state.origin, 85, 87, .92)
+end
+
 local function update(state, record, attack, now)
     if now < attack.at then return end
+    attack.started = true
     if attack.kind == beam then
         if not attack.untilTime then
             local lanes = {}
@@ -367,7 +446,7 @@ local function update(state, record, attack, now)
     end
 
     record.pending = nil
-    record.nextAt = now + rest[record.phase]
+    record.nextAt = now + recovery(state, record.phase)
 end
 
 function H.Tick(state, now)

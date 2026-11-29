@@ -1,0 +1,60 @@
+Garry’s Mod x86-64 dedicated Sandbox, gm_flatgrass.
+version : 2026.04.29/24 10215 insecure
+map     : gm_flatgrass at: 0 x, 0 y, 0 z
+
+New boss tactics / drmd_boss_tactics_verify.lua
+[D6 Boss Tactics QA] PASS | dedicated pilot connects through ordinary PlayerSpawn
+[D6 Boss Tactics QA] PASS | Hopper spawns through the arena factory
+[D6 Boss Tactics QA] PASS | same visible pilot and muzzle spawn real rounds in both modes
+[D6 Boss Tactics QA] PASS | tactics 0 uses the exact original sighted line
+[D6 Boss Tactics QA] PASS | tactics 1 leads two transverse axes into the pilot's observed movement | dy=0.143 dz=0.102
+[D6 Boss Tactics QA] PASS | physical cover blocks the predicted ray and the original sighted shot remains available
+[D6 Boss Tactics QA] PASS | compact against overhead pilot spawns through the arena factory
+[D6 Boss Tactics QA] PASS | compact against overhead pilot steps laterally along the existing surface gait | lateral=109.3 SU min_contacts=2 movement_samples=66
+[D6 Boss Tactics QA] PASS | compact against overhead pilot holds fire while stepping and resumes from its authored sockets | projectiles=1 distinct_sockets=true
+[D6 Boss Tactics QA] PASS | heavy against overhead pilot spawns through the arena factory
+[D6 Boss Tactics QA] PASS | heavy against overhead pilot steps laterally along the existing surface gait | lateral=43.9 SU min_contacts=3 movement_samples=99
+[D6 Boss Tactics QA] PASS | heavy against overhead pilot holds fire while stepping and resumes from its authored sockets | projectiles=5 distinct_sockets=true
+[D6 Boss Tactics QA] PASS | heavy in close range spawns through the arena factory
+[D6 Boss Tactics QA] PASS | heavy in close range steps laterally along the existing surface gait | lateral=30.2 SU min_contacts=3 movement_samples=24
+[D6 Boss Tactics QA] PASS | heavy in close range holds fire while stepping and resumes from its authored sockets | projectiles=9 distinct_sockets=true
+[D6 Boss Tactics QA] COMPLETE | 15 checks | 0 failures
+
+Original Hopper mode / d6_hopper_tactics 0 / drmd_hopper_verify.lua
+[D6 Hopper QA] PASS | compiled Hopper resolves dedicated color textures on all material slots | mounted=16/16 unresolved=
+[D6 Hopper QA] PASS | ground core accepts bullet damage | hit=NPC [151][d6_hopper] HP=1800->1770
+[D6 Hopper QA] PASS | windup keeps HP unchanged after a core hit | hit=NPC [151][d6_hopper] HP=1770->1770
+[D6 Hopper QA] PASS | airborne core hit keeps HP unchanged | hit=NPC [151][d6_hopper] HP=1770->1770
+[D6 Hopper QA] PASS | same committed jump with pilot stationary | samples=3 arc error=27.1 SU endpoint=7295.497559 -287.807587 -12797.968750
+[D6 Hopper QA] PASS | same committed jump with pilot left and up | samples=3 arc error=26.8 SU endpoint=7295.497559 -287.807587 -12797.968750
+[D6 Hopper QA] PASS | same committed jump with pilot right | samples=3 arc error=27.1 SU endpoint=7295.497559 -287.807587 -12797.968750
+[D6 Hopper QA] PASS | BSP impact removes the parent and spawns exactly 16 ordinary fragments | fragments=16
+[D6 Hopper QA] PASS | cover fixture owns its own projectiles
+[D6 Hopper QA] PASS | stock cover prop can be created
+[D6 Hopper QA] PASS | frozen cover has real collision geometry
+[D6 Hopper QA] PASS | stock cover blocks the line to the active pilot
+[D6 Hopper QA] PASS | cover probe has a separate real round
+[D6 Hopper QA] PASS | round launches toward the covered pilot
+[D6 Hopper QA] PASS | parent bursts on the near side of real cover
+[D6 Hopper QA] PASS | no fragment passes the far face or damages the covered pilot | HP+shield 1100.0->1100.0
+[D6 Hopper QA] COMPLETE | 36 checks | 0 failures
+
+Active Hopper tactics / d6_hopper_tactics 1 / drmd_hopper_verify.lua
+[D6 Hopper QA] PASS | windup keeps HP unchanged after a core hit | hit=NPC [93][d6_hopper] HP=1770->1770
+[D6 Hopper QA] PASS | airborne core hit keeps HP unchanged | hit=NPC [93][d6_hopper] HP=1770->1770
+[D6 Hopper QA] PASS | same committed jump with pilot stationary | samples=3 arc error=27.1 SU endpoint=7102.816406 -300.487427 -12797.968750
+[D6 Hopper QA] PASS | same committed jump with pilot left and up | samples=3 arc error=26.8 SU endpoint=7102.816406 -300.487427 -12797.968750
+[D6 Hopper QA] PASS | same committed jump with pilot right | samples=3 arc error=27.1 SU endpoint=7102.816406 -300.487427 -12797.968750
+[D6 Hopper QA] PASS | BSP impact removes the parent and spawns exactly 16 ordinary fragments | fragments=16
+[D6 Hopper QA] COMPLETE | 36 checks | 0 failures
+
+Existing Spider controls and surfaces / drmd_spider_runtime_verify.lua
+[D6 Spider QA] PASS | compact unoccupied NPC fires at a real pilot from its aimed compiled socket | shots=1 closest_mount=0.00 SU
+[D6 Spider QA] PASS | compact walks continuously from BSP floor to wall and ceiling | floor=true wall=true ceiling=true transitions=2 along_ceiling=true last=-539.081055 0.000000 -12603.031250
+[D6 Spider QA] PASS | heavy unoccupied NPC fires at a real pilot from its aimed compiled socket | shots=1 closest_mount=0.00 SU
+[D6 Spider QA] PASS | heavy walks continuously from BSP floor to wall and ceiling | floor=true wall=true ceiling=true transitions=2 along_ceiling=true last=-557.171021 0.000000 -12612.031250
+[D6 Spider QA] PASS | piloted weapon emits a tagged real projectile from the aimed compiled socket | projectiles=2 closest_mount=0.00 SU
+[D6 Spider QA] COMPLETE | 22 checks | 0 failures
+
+SourceTV: captures/boss_tactics_flatgrass.dem | GMODEMO protocol 3, network 24 | 14.115 s | 941 ticks | 468 frames.
+24ef5c7dd237660faa8b6a8298d2c5621ba934041550e83bf372f3905d929eb0  captures/boss_tactics_flatgrass.dem

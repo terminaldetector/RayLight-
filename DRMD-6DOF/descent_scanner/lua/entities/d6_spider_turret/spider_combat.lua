@@ -50,6 +50,7 @@ local function refreshFaction(ent, state, now)
     local pilot, allied = ent:GetSpiderPilot(), occupied(ent)
     if state.pilot == pilot and state.allied == allied then return pilot end
     state.pilot, state.allied, state.nextSeek, state.fireUntil = pilot, allied, 0, 0
+    state.stepAside, state.stepAsideReady = nil, 0
     for index, mount in ipairs(state.mounts) do
         stopCycle(ent, mount)
         mount.target,mount.lastTarget,mount.lastPoint,mount.lastSeen,mount.viaGate=nil,nil,nil,nil,nil
@@ -240,6 +241,57 @@ local function chooseTargets(ent, state, now)
     end
 end
 
+local function openSurfaceLane(ent, direction)
+    local rig, normal = ent:GetSpiderRig(), ent:GetSurfaceNormal()
+    local origin = ent:GetPos()
+    local destination = origin + direction * 84
+    local radius = Vector(rig.radius, rig.radius, rig.radius)
+    local sweep = util.TraceHull({start=origin, endpos=destination, mins=-radius, maxs=radius,
+        mask=MASK_SOLID, filter=ent})
+    if sweep.Hit or sweep.StartSolid or sweep.AllSolid then return false end
+    local support = util.TraceLine({start=destination, endpos=destination-normal*(rig.height+16),
+        mask=MASK_SOLID_BRUSHONLY, filter=ent})
+    return support.HitWorld and not support.StartSolid and not support.AllSolid and not support.HitSky
+        and support.HitNormal:Dot(normal) >= .92
+end
+
+local function stepAside(ent, state, tracked, delta, now, compact)
+    if not tracked or tracked.viaGate or ent:GetSpiderContactMode() ~= ent.Attached then
+        state.stepAside = nil
+        return
+    end
+    local normal = ent:GetSurfaceNormal()
+    local height = delta:Dot(normal)
+    local tangent = delta - normal * height
+    local aboveMounts = height > 115 and height > tangent:Length() * 2.9
+    local step = state.stepAside
+    if step and step.target == tracked.target and now < step.untilTime and openSurfaceLane(ent, step.direction) then
+        return step.direction
+    end
+    state.stepAside = nil
+    if now < state.stepAsideReady then return end
+    if not aboveMounts then
+        if compact or tangent:LengthSqr() > 650^2 or state.fireUntil == 0 or now < state.fireUntil then return end
+        local cooling = false
+        for _, mount in ipairs(state.mounts) do
+            if mount.fireAt or mount.remaining > 0 then return end
+            cooling = cooling or mount.ready >= now + .44
+        end
+        if not cooling then return end
+    end
+    local forward = tangent:LengthSqr() > 16 and tangent:GetNormalized() or ent:GetSurfaceForward()
+    local side = forward:Cross(normal) * (ent:EntIndex() % 2 == 0 and 1 or -1)
+    local clearance = tangent:LengthSqr() < 400^2 and forward * .34 or vector_origin
+    for _, direction in ipairs({(side-clearance):GetNormalized(), (-side-clearance):GetNormalized()}) do
+        if openSurfaceLane(ent, direction) then
+            state.stepAside = {target=tracked.target, direction=direction, untilTime=now+(compact and .65 or .48)}
+            state.stepAsideReady = now + (aboveMounts and .72 or 1.9)
+            return direction
+        end
+    end
+    state.stepAsideReady = now + .22
+end
+
 local function spiderTactics(ent,state,now)
     local tracked, remembered
     for _,mount in ipairs(state.mounts) do
@@ -248,12 +300,23 @@ local function spiderTactics(ent,state,now)
             and (not remembered or mount.lastSeen>remembered.lastSeen) then remembered=mount end
     end
     local record=tracked or remembered
-    if not record then ent:SetDesiredMotion(vector_origin,0); return end
+    if not record then
+        state.stepAside = nil
+        ent:SetDesiredMotion(vector_origin,0)
+        return
+    end
     local origin=ent:GetPos()
     local delta=record.lastPoint-origin
     if delta:LengthSqr()>1 then ent:SetAimDirection(delta:GetNormalized()) end
     local profile=state.profile
     local compact=profile==profiles[1]
+    -- Keeping the same contact plane opens the mount pitch for an overhead
+    -- pilot. A heavy also changes its firing lane between close volleys.
+    local step = stepAside(ent, state, tracked, delta, now, compact)
+    if step then
+        ent:SetDesiredMotion(step, compact and .90 or .58)
+        return true
+    end
     if tracked then
         local advance=not tracked.viaGate and delta:LengthSqr()>profile.approach^2
         local path=advance and D6_NavSurfaceWaypoint and D6_NavSurfaceWaypoint(ent,record.lastPoint)
@@ -358,9 +421,10 @@ function C.Think(ent, now, dt)
     local controlled = IsValid(pilot)
     local input = state.input
     local manual = controlled and pilot:Alive() and input and input.pilot == pilot and now - input.updated <= 0.20
+    local relocating
     if not state.allied then
         chooseTargets(ent, state, now)
-        spiderTactics(ent,state,now)
+        relocating=spiderTactics(ent,state,now)
     end
 
     for _, mount in ipairs(state.mounts) do
@@ -369,7 +433,7 @@ function C.Think(ent, now, dt)
         mount.aimPoint=manual and input.point or remembered and mount.lastPoint or nil
         mount.aimTarget = target
         if mount.aimPoint then poseMount(ent, mount, profile, mount.aimPoint, dt) end
-        local requested = ent:GetSpiderGrounded() and ((manual and input.fire) or mount.aimTarget ~= nil)
+        local requested = ent:GetSpiderGrounded() and ((manual and input.fire) or (not relocating and mount.aimTarget ~= nil))
         stepMount(ent, mount, profile, mount.aimPoint, mount.aimTarget, requested, pilot, now)
     end
 end
