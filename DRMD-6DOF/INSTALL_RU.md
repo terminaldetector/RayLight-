@@ -20,6 +20,8 @@
 
 Чтобы поставить самостоятельного противника Альянса в Sandbox, войдите в профиль арены, наведитесь на свободный пол, стену или потолок и выберите форму в **Q → Abaddon → Юниты**. Вызов из консоли доступен через `d6_spawn_unit spider_compact` и `d6_spawn_unit spider_heavy`. Для пилотирования в арене есть команды `d6_spider_mode compact`, `d6_spider_mode heavy` и `d6_spider_mode exit`.
 
+Записи выделенного сервера можно воспроизвести с установленным аддоном. Скопируйте выбранный DEM в `garrysmod/` и введите `playdemo spider_gm_construct` или `playdemo spider_gm_flatgrass`. На `gm_construct` записаны поединок и смена корпуса. На `gm_flatgrass` записаны переходы по павильону и стрельба в движении. [Поединок](captures/spider_gm_construct.dem) · [Передвижение](captures/spider_gm_flatgrass.dem) · [Результаты игрового режима](tests/SPIDER_GAMEMODE_RESULTS.txt) · [Проверка автономного сопровождения](tests/SUPPORTS_ZERO_CELLS_FLATGRASS_RESULTS.txt)
+
 ### Hopper V1 на открытой карте
 
 На выделенном GMod x86-64 в Sandbox прошли 36 проверок Hopper. При неподвижном сканере и двух разных уклонениях после отрыва босс приземлился в одну и ту же точку. Зарегистрированы один удар по низкой цели и распад снаряда на 16 частей при контакте с картой. За укрытием пилот сохранил здоровье и щит. Вершина проверенного прыжка составила 704,2 единицы Source. Сервер нашёл текстуры всех 16 материалов модели. Запись длится 11,73 секунды. Чтобы открыть её в GMod, скопируйте `hopper_v1_flatgrass.dem` в `garrysmod/`, установите аддон и введите `playdemo hopper_v1_flatgrass`. Графическое воспроизведение на клиенте ещё предстоит проверить. [Демо SourceTV](captures/hopper_v1_flatgrass.dem) · [Лог боя](tests/HOPPER_FLATGRASS_RESULTS.txt) · [Модель и сборка](art/hopper/README.md)
