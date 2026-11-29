@@ -44,8 +44,10 @@ if CLIENT then
             and IsValid(LocalPlayer():GetNW2Entity(pilotKey)) then return false end
     end)
     hook.Add("HUDPaint", "D6_SpiderPilot", function()
-        local spider = LocalPlayer():GetNW2Entity(pilotKey)
+        local pilot = LocalPlayer()
+        local spider = pilot:GetNW2Entity(pilotKey)
         if not IsValid(spider) then return end
+        if D6_SupportUI then D6_SupportUI.PaintHUD(ScrW(), ScrH(), D6_SupportUI.Snapshot(pilot)) end
         local x, y = ScrW()/2, ScrH()/2
         surface.SetDrawColor(230,245,238,220)
         surface.DrawLine(x-7,y,x-3,y); surface.DrawLine(x+3,y,x+7,y)
@@ -68,6 +70,17 @@ end
 
 local function createBody(ply, form, picked)
     if picked then return D6_Session.SpawnSpider(ply, form, picked) end
+    local previous = ply.D6SpiderSession and ply.D6SpiderSession.spider
+    if IsValid(previous) then
+        local normal, forward = previous:GetSurfaceNormal(), previous:GetSurfaceForward()
+        local right = forward:Cross(normal)
+        for _, offset in ipairs({right, -right, forward, -forward}) do
+            local near = previous:GetPos() + offset * 165
+            local replacement = D6_Session.SpawnSpider(ply, form, groundAt(ply, near, normal), forward)
+            if IsValid(replacement) then return replacement end
+        end
+        return
+    end
     local eyeTrace = ply:GetEyeTrace()
     if eyeTrace.Hit and eyeTrace.HitPos:DistToSqr(ply:GetShootPos()) <= 420^2 then
         local spider = D6_Session.SpawnSpider(ply, form, eyeTrace)
