@@ -210,6 +210,8 @@ def copy_evidence(evidence, source, tracked, out):
         elif kind == "blend":
             check(data.startswith((b"BLENDER", b"\x28\xb5\x2f\xfd", b"\x1f\x8b")),
                   f"Invalid Blender master: {path}")
+        elif kind == "mp4":
+            check(len(data) > 32 and data[4:8] == b"ftyp", f"Invalid MP4: {path}")
         else:
             raise ValueError(f"Invalid evidence type: {kind}")
         (out / name).write_bytes(data)

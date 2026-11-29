@@ -80,6 +80,28 @@ func TestArchiveInstallSmoke(t *testing.T) {
             gamemode := filepath.Join(installed, "gamemodes", "abaddon_spider", "abaddon_spider.txt")
             if target == TargetGMod {
                 if err := regularFile(gamemode); err != nil { t.Fatal(err) }
+                for _, sceneFile := range []string{
+                    "maps/d6_relay_vault.bsp",
+                    "lua/autorun/d6_scenes.lua",
+                    "lua/d6_gate_view.lua",
+                    "lua/d6_spatial.lua",
+                    "lua/entities/d6_gravity_panel/init.lua",
+                    "lua/entities/d6_spatial_volume/init.lua",
+                    "lua/autorun/d6_actor_destruction.lua",
+                    "lua/d6_shot_fx.lua",
+                } {
+                    if err := regularFile(filepath.Join(installed, filepath.FromSlash(sceneFile))); err != nil {
+                        t.Fatal(err)
+                    }
+                }
+                _, vaultArgs, err := ConfigureLaunch(install, LaunchOptions{Map: "d6_relay_vault", Graphics: "default"})
+                if err != nil || !strings.Contains(strings.Join(vaultArgs, " "), "+map d6_relay_vault") {
+                    t.Fatalf("Relay Vault launch contract failed: %v (%v)", vaultArgs, err)
+                }
+                if strings.Contains(strings.Join(vaultArgs, " "), "abaddon_spider") {
+                    t.Fatal("Relay Vault started the Spider gamemode")
+                }
+                t.Logf("Relay Vault files and launch command prepared: %v", vaultArgs)
                 put(t, filepath.Join(install.GameDir, "maps", spiderMap+".bsp"), "VBSP\x14\x00\x00\x00"+strings.Repeat("\x00", 64*16+4))
                 _, spiderArgs, err := ConfigureLaunch(install, LaunchOptions{Map: spiderMap, Graphics: "default"})
                 if err != nil || !strings.Contains(strings.Join(spiderArgs, " "), "+gamemode abaddon_spider +map gm_construct") {
