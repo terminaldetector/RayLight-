@@ -7,6 +7,16 @@ local width, height, textureWidth = 192, 128, 256
 local neutral = Color(175, 207, 207)
 local direction = Vector(1, -0.82, 0.52):GetNormalized()
 
+-- Let Sandbox frame and cache compiled studio models in the same way as its prop icons.
+function P.AddStudioIcon(parent, model, w, h)
+    local icon = vgui.Create("SpawnIcon", parent)
+    icon:SetSize(w, h)
+    icon:SetPos(4, 4)
+    icon:SetModel(model)
+    icon:SetMouseInputEnabled(false)
+    icon:SetKeyboardInputEnabled(false)
+end
+
 local function resolve(item)
     local key = item.key or item.class or ""
     local definition

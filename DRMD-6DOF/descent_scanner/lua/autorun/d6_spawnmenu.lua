@@ -92,9 +92,10 @@ local function card(grid, item, title, subtitle, clicked, tooltip)
         surface.DrawRect(0,0,w,h)
         surface.SetDrawColor(self:IsHovered() and colors.accent or Color(58,80,85))
         surface.DrawOutlinedRect(0,0,w,h)
-        if D6_SpawnPreview then D6_SpawnPreview.Draw(item,4,4,w-8,103) end
+        if D6_SpawnPreview and not item.studioModel then D6_SpawnPreview.Draw(item,4,4,w-8,103) end
         draw.SimpleText(subtitle or "", "DermaDefault",8,h-17,colors.muted)
     end
+    if item.studioModel then D6_SpawnPreview.AddStudioIcon(button,item.studioModel,176,103) end
     local label = vgui.Create("DLabel",button)
     label:SetPos(8,109); label:SetSize(168,34); label:SetWrap(true)
     label:SetFont("DermaDefaultBold"); label:SetTextColor(colors.text)
@@ -161,6 +162,11 @@ spawnmenu.AddCreationTab("Abaddon", function()
         local faction = definition.faction == "resistance" and "Сопротивление" or "Альянс"
         card(grid,{kind="npc",key=item.key,mesh=definition.mesh,color=definition.color},item.name,faction,
             function() RunConsoleCommand("d6_spawn_unit",item.key) end)
+    end
+    local hopper = list.Get("NPC").d6_npc_hopper
+    if hopper then
+        card(grid,{studioModel=hopper.D6_StudioPreview},hopper.Name,"Босс · Granada",
+            function() RunConsoleCommand("d6_spawn_unit","hopper") end)
     end
 
     bar, grid = page(sheet,"Саппорты","icon16/shield.png",

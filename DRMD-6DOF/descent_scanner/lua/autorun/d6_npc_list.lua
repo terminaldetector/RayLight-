@@ -4,7 +4,7 @@ if SERVER then AddCSLuaFile() end
 local menuEntries = {}
 do
 
-    local function RegNPC(key, name, class, model, category)
+    local function RegNPC(key, name, class, model, category, studioPreview)
         list.Set("NPC", key, {
             Name      = name,
             Class     = key,
@@ -16,8 +16,9 @@ do
             AdminOnly = true,
             ScriptedEntityType = "d6_npc",
             IconOverride = "icon16/monkey.png",
+            D6_StudioPreview = studioPreview and model,
         })
-        menuEntries[key] = {name=name, id=key:sub(8)}
+        menuEntries[key] = {name=name, id=key:sub(8), class=class, model=model, studioPreview=studioPreview}
     end
 
     RegNPC("d6_npc_mine",   "D6: Воздушная мина",    "npc_cscanner",
@@ -91,6 +92,8 @@ do
         "models/drmd/cutting_probe.mdl", "Half-Life: Abaddon / Бестиарий")
     RegNPC("d6_npc_chopper", "Летающая огневая платформа", "npc_cscanner",
         "models/drmd/combine_gunship.mdl", "Half-Life: Abaddon / Бестиарий")
+    RegNPC("d6_npc_hopper", "Hopper V1", "d6_hopper",
+        "models/drmd/hopper_v1.mdl", "Half-Life: Abaddon / Боссы", true)
 
     for role, name in pairs(D6_Session.Resistance) do
         RegNPC("d6_npc_" .. role, name, "npc_cscanner", "models/combine_scanner.mdl", "Half-Life: Abaddon / Сопротивление")
@@ -124,6 +127,9 @@ if CLIENT then
         if variant == "manhack" then variant = "manhack_fast" end
         local art = D6_Drones and D6_Drones.Types[variant]
         local preview = art and {kind="npc", key=variant, mesh=art.mesh, color=art.color}
+        if entry.studioPreview then
+            D6_SpawnPreview.AddStudioIcon(icon, entry.model, icon:GetWide()-8, icon:GetTall()-30)
+        end
         local previousPaint = icon.PaintOver
         icon.PaintOver = function(self, width, height)
             if preview and D6_SpawnPreview and D6_SpawnPreview.Draw then
@@ -162,7 +168,32 @@ local function spawnPosition(variant, trace)
     return trace.HitPos + trace.HitNormal*distance
 end
 
+function D6_Session.SpawnHopper(ply, position)
+    if not D6_Session.IsArena() or not IsValid(ply) or not ply:IsPlayer() then return end
+    local entry = menuEntries.d6_npc_hopper
+    if not util.IsValidModel(entry.model) then
+        ply:PrintMessage(HUD_PRINTTALK, "[Abaddon] Для Hopper V1 требуется модель " .. entry.model)
+        return
+    end
+    local boss = D6_Actors.Create(entry.class)
+    if not IsValid(boss) then return end
+    boss:SetAngles(Angle(0, (ply:GetPos() - position):Angle().y, 0))
+    local floor = boss:FindGroundAt(position)
+    if not floor then boss:Remove() return end
+    local mins, maxs = boss:HopperBounds()
+    for _, actor in ipairs(ents.FindInBox(floor + mins, floor + maxs)) do
+        if actor:IsPlayer() and actor:Alive() then boss:Remove() return end
+    end
+    boss.D6_Variant = "hopper"
+    boss:SetPos(floor)
+    boss:Spawn()
+    if not IsValid(boss) or boss:IsMarkedForDeletion() then return end
+    boss:Activate()
+    return boss
+end
+
 local function spawnUnit(ply, variant, position)
+    if variant == "hopper" then return D6_Session.SpawnHopper(ply, position) end
     if basic[variant] and SpawnEnemyDrone then
         return SpawnEnemyDrone(ply, "npc_cscanner", variant, position)
     end
@@ -185,6 +216,10 @@ concommand.Add("d6_spawn_unit", function(ply, _, args)
     local trace = ply:GetEyeTrace()
     if not trace.Hit or trace.HitSky then
         ply:PrintMessage(HUD_PRINTTALK, "[Abaddon] Укажите поверхность для появления юнита.")
+        return
+    end
+    if variant == "hopper" and (not trace.HitWorld or trace.HitNormal.z < 0.9) then
+        ply:PrintMessage(HUD_PRINTTALK, "[Abaddon] Для Hopper укажите свободную ровную площадку на земле.")
         return
     end
     ply.D6_NPCMenuReady = CurTime()+0.35
