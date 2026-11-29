@@ -8,6 +8,7 @@ local function check(label,ok)
 end
 SERVER,CLIENT=true,false
 D_HT,D_LI,MASK_SOLID,MASK_SHOT,HUD_PRINTTALK=1,3,1,2,1
+OBS_MODE_NONE=0
 function CurTime() return now end
 function IsValid(value) return type(value)=="table" and value.valid==true end
 function Color(r,g,b,a) return {r=r,g=g,b=b,a=a or 255} end
@@ -18,8 +19,12 @@ function Vector(x,y,z) return setmetatable({x=x or 0,y=y or 0,z=z or 0},vec) end
 function vec.__add(a,b) return Vector(a.x+b.x,a.y+b.y,a.z+b.z) end
 function vec.__sub(a,b) return Vector(a.x-b.x,a.y-b.y,a.z-b.z) end
 function vec.__mul(a,b) return Vector(a.x*b,a.y*b,a.z*b) end
+function vec.__div(a,b) return a*(1/b) end
 function vec.__unm(a) return a*-1 end
 function vec:Dot(other) return self.x*other.x+self.y*other.y+self.z*other.z end
+function vec:Cross(other)
+    return Vector(self.y*other.z-self.z*other.y,self.z*other.x-self.x*other.z,self.x*other.y-self.y*other.x)
+end
 function vec:LengthSqr() return self:Dot(self) end
 function vec:Length() return math.sqrt(self:LengthSqr()) end
 function vec:GetNormalized() local l=self:Length();return l>0 and self*(1/l) or Vector() end
@@ -28,6 +33,10 @@ function vec:Distance(other) return (self-other):Length() end
 function LerpVector(f,a,b) return a+(b-a)*f end
 local ang={};ang.__index=ang
 function Angle(p,y,r) return setmetatable({p=p or 0,y=y or 0,r=r or 0},ang) end
+function LerpAngle(f,a,b)
+    local function mix(from,to) return from+((to-from+180)%360-180)*f end
+    return Angle(mix(a.p,b.p),mix(a.y,b.y),mix(a.r,b.r))
+end
 function ang:Forward()
     local p,y=math.rad(self.p),math.rad(self.y)
     return Vector(math.cos(p)*math.cos(y),math.cos(p)*math.sin(y),-math.sin(p))
@@ -43,6 +52,11 @@ function ang:Up()
         math.cos(r)*math.sin(p)*math.sin(y)-math.sin(r)*math.cos(y),math.cos(r)*math.cos(p))
 end
 function vec:Angle() return Angle(math.deg(math.atan(-self.z,math.sqrt(self.x*self.x+self.y*self.y))),math.deg(math.atan(self.y,self.x)),0) end
+function vec:AngleEx(normal)
+    local basis=self:Angle()
+    basis.r=math.deg(math.atan(normal:Dot(basis:Right()),normal:Dot(basis:Up())))
+    return basis
+end
 local function near(a,b) return math.abs(a-b)<0.00001 end
 local function same(a,b) return a:DistToSqr(b)<0.00001 end
 local objects,players,targets,shots,damages={},{},{},{},{}
@@ -56,6 +70,9 @@ local function entity(class)
     function e:Health() return self.hp end
     function e:Alive() return self.hp>0 end
     function e:InVehicle() return self.vehicle==true end
+    function e:GetObserverMode() return self.observerMode or OBS_MODE_NONE end
+    function e:GetVelocity() return self.velocity or Vector() end
+    function e:EyeAngles() return self.D6Ang or self.angles end
     function e:GetOwner() return self.owner end
     function e:SetOwner(owner) self.owner=owner end
     function e:GetPos() return self.pos end
@@ -65,6 +82,7 @@ local function entity(class)
     function e:SetAngles(value) self.angles=value end
     function e:GetAngles() return self.angles end
     function e:Disposition() return self.ally and D_LI or D_HT end
+    function e:NextThink(time) self.nextThink=time end
     function e:SetNWString(key,value) self.network[key]=value end
     e.SetNWInt,e.SetNWFloat=e.SetNWString,e.SetNWString
     function e:SetNW2String(key,value)
@@ -121,6 +139,9 @@ local hooks,commands={},{}
 hook={Add=function(event,id,fn) hooks[event]=hooks[event] or {};hooks[event][id]=fn end}
 concommand={Add=function(name,fn) commands[name]=fn end}
 player={GetAll=function() return players end}
+local arena,missionAllows=true,true
+D6_Session={IsArena=function() return arena end,CanEditWorld=function() return false end}
+D6_Mission={AllowsFlight=function() return missionAllows end}
 D6_Actors={IsCombat=function(e) return e:GetClass()=="d6_combat_drone" end}
 D6_Energy={Get=function(ply) return ply.energy end,
     TryConsume=function(ply,_,amount) if ply.energy<amount then return false end;ply.energy=ply.energy-amount;return true end,
@@ -136,6 +157,11 @@ D6_Wep={AimAng=function(ply) return ply.D6Ang end,MuzzleFX=function() end,
     DirectDamage=function(owner,inflictor,target,amount) damages[#damages+1]={owner=owner,inflictor=inflictor,target=target,amount=amount} end}
 dofile(root.."d6_supports.lua")
 local S=D6_Supports
+AddCSLuaFile=function() end
+include=function() end
+ENT={}
+dofile(root.."entities/d6_support/init.lua")
+local supportThink=ENT.Think
 local function count(ply)
     local n=0;for _,e in ipairs(objects) do if e.valid and e.class=="d6_support" and e.owner==ply then n=n+1 end end;return n
 end
@@ -145,8 +171,14 @@ local function advance(ply,seconds,automatic)
         for _,ent in ipairs(objects) do
             if ent.expires and now>=ent.expires then ent:Remove() end
         end
-        S.Step(ply,0.05)
-        if automatic then S.StepAutonomy(ply,now) end
+        if automatic then
+            for slot=1,S.MaxActive do
+                local support=S.GetEntity(ply,slot)
+                if IsValid(support) then supportThink(support) end
+            end
+        else
+            S.Step(ply,0.05)
+        end
     end
 end
 local function ready(ply,slot)
@@ -154,6 +186,10 @@ local function ready(ply,slot)
 end
 local function projectile(owner,kind,class)
     local e=entity("d6_projectile");e.owner,e.D6_DamageClass,e.D6_WeaponClass=owner,kind,class;return e
+end
+local function socketRay(support,axis)
+    local socket=S.Socket(support,1)
+    return socket-axis*100,socket+axis*100
 end
 
 local p=pilot()
@@ -163,7 +199,9 @@ S.Ensure(p);S.Ensure(p)
 check("repeated ensure creates at most three own bodies",count(p)==3)
 check("all bodies use independent non-scanner support class",S.GetEntity(p,1):GetClass()=="d6_support")
 check("docked equipment starts with no combat power",S.GetState(p,1)=="docked" and S.GetEntity(p,1):GetNWFloat("D6_SupportPower")==0)
-check("fractional or out-of-range slots are rejected",not S.Select(p,0) and not S.Select(p,4) and not S.Select(p,1.5))
+check("fractional or out-of-range slots are rejected",
+    not S.Assign(p,0,"missile") and not S.Assign(p,4,"missile") and not S.Activate(p,1.5))
+check("the backend no longer exposes support slot selection",S.Select==nil)
 check("duplicate types cannot occupy multiple slots",not S.Assign(p,1,"interceptor"))
 local p2=pilot();S.Ensure(p2)
 check("three-slot limit is per owner",count(p)==3 and count(p2)==3)
@@ -171,10 +209,22 @@ local alien=S.GetEntity(p2,1);p:SetNW2Entity("D6_SupportEntity1",alien)
 check("network entity accessor rejects a foreign owner's body",S.GetEntity(p,1)==nil)
 p:SetNW2Entity("D6_SupportEntity1",S.Players[p].entities[1])
 
-local oldHome=S.Home(p,1,"missile");p.D6Ang=Angle(0,0,90)
-local rolledHome=S.Home(p,1,"missile")
-check("formation rotates through ship roll, not world-up",not same(oldHome,rolledHome) and near(rolledHome.z,58))
+local oldHome=S.Home(p,1,"missile",now);p.D6Ang=Angle(45,160,90)
+local lookedAway=S.Home(p,1,"missile",now)
+check("formation stays around its anchor when only the camera moves",same(oldHome,lookedAway))
+check("formation position changes while the pilot holds still",not same(oldHome,S.Home(p,1,"missile",now+0.75)))
 p.D6Ang=Angle()
+local actionBody=S.GetEntity(p,1)
+for _,name in ipairs({"d6_support_select","d6_support_action","d6_support_recall","d6_support_cycle"}) do
+    if commands[name] then commands[name](p,name,{"1"}) end
+end
+check("archived commands leave the wing docked and preserve resources",
+    S.GetEntity(p,1)==actionBody and S.GetState(p,1)=="docked" and p:GetAmmoCount(S.Ammo)==3 and p.energy==100
+    and p:GetNW2Int("D6_SupportSelected",0)==0)
+p:SetNW2Int("D6_SupportSelected",1)
+check("internal activation requires an explicit slot even with old selection state",
+    not S.Activate(p) and S.GetState(p,1)=="docked" and p:GetAmmoCount(S.Ammo)==3)
+p:SetNW2Int("D6_SupportSelected",nil)
 local ok,reason=S.Activate(p,1)
 check("one activation atomically spends one cell and energy",ok and p:GetAmmoCount(S.Ammo)==2 and p.energy==90)
 local deadline=p:GetNW2Float("D6_SupportReady1")
@@ -243,7 +293,7 @@ S.Assign(p,1,"reflector");ready(p,1);S.Activate(p,1);advance(p,0.4)
 local prism=S.GetEntity(p,1)
 check("reflector arms only after reaching deployment point",S.GetState(p,1)=="active")
 local bolt=projectile(p,"exotic","weapon_d6_plasma")
-local from,to=Vector(0,0,0),Vector(600,0,0)
+local from,to=socketRay(prism,Vector(1,0,0))
 local hit=S.TraceProjectile(bolt,from,to,3,1)
 check("own plasma can intersect the reflector",hit and hit.support==prism)
 check("earlier wall fraction wins over support contact",S.TraceProjectile(bolt,from,to,3,0.1)==nil)
@@ -341,13 +391,15 @@ check("recall clears charged fire and returns cold before the first round",
 p2.pos=Vector(0,300,0);advance(p2,0.25)
 ready(p,2);advance(p,0.3)
 local shield=S.GetEntity(p,2)
-local front=shield:GetPos()+Vector(100,0,0)
-local rear=shield:GetPos()-Vector(100,0,0)
+local shieldBasis=shield:GetAngles()
+local front=shield:GetPos()+shieldBasis:Forward()*100
+local rear=shield:GetPos()-shieldBasis:Forward()*100
 local enemyShot=projectile(foe,"energy")
 local sh=S.TraceProjectile(enemyShot,front,rear,2,1)
 check("shield catches a hostile front-to-back crossing",sh and sh.support==shield)
 check("shield never catches a rear-to-front crossing",S.TraceProjectile(enemyShot,rear,front,2,1)==nil)
-check("shield has finite lateral extent",S.TraceProjectile(enemyShot,front+Vector(0,80,0),rear+Vector(0,80,0),2,1)==nil)
+local lateral=shieldBasis:Right()*80
+check("shield has finite lateral extent",S.TraceProjectile(enemyShot,front+lateral,rear+lateral,2,1)==nil)
 check("shield lets owner's outgoing shots pass",S.TraceProjectile(projectile(p,"energy"),front,rear,2,1)==nil)
 local ally=enemy(500,10,0);ally.ally=true
 check("shield lets allied NPC fire pass",S.TraceProjectile(projectile(ally,"energy"),front,rear,2,1)==nil)
@@ -370,6 +422,9 @@ check("docked shield spends energy on a catch even with no cells",
     and p.energy==96 and p:GetAmmoCount(S.Ammo)==0)
 check("docked shield cannot catch twice within its cooldown",S.TraceProjectile(enemyShot,front,rear,2,1)==nil)
 advance(p,0.7);ready(p,2)
+shieldBasis=shield:GetAngles()
+front=shield:GetPos()+shieldBasis:Forward()*100
+rear=shield:GetPos()-shieldBasis:Forward()*100
 check("shield can catch again after recovery",S.TraceProjectile(enemyShot,front,rear,2,1)~=nil)
 check("launch turns off docked guard before the offensive volley",
     S.Activate(p,2) and S.TraceProjectile(enemyShot,front,rear,2,1)==nil)
@@ -377,9 +432,10 @@ shotCount=#shots;advance(p,2)
 check("bulwark fires exactly six radial projectiles then returns",#shots==shotCount+6 and S.GetState(p,2)=="docked")
 ready(p,2)
 local receiver=shield:GetPos()+shield:GetAngles():Forward()*12+shield:GetAngles():Up()*13+shield:GetAngles():Right()*17
-local strikeFrom,strikeTo=receiver-Vector(100,0,0),receiver+Vector(100,0,0)
+local approach=shield:GetAngles():Forward()*100
+local strikeFrom,strikeTo=receiver-approach,receiver+approach
 local launchHeavy=projectile(p,"explosive","weapon_d6_heavy")
-local centerHit=S.TraceProjectile(launchHeavy,rear,front,10,1)
+local centerHit=S.TraceProjectile(launchHeavy,shield:GetPos()-approach,shield:GetPos()+approach,10,1)
 check("a central heavy round can pass Stvor while a covered striking plate cannot trigger",
     (not centerHit or centerHit.support~=shield) and not S.TraceProjectile(launchHeavy,strikeFrom,strikeTo,10,0.1))
 check("another pilot's heavy round cannot launch Stvor",
@@ -408,6 +464,7 @@ check("a direct own heavy hit can detonate a docked resonator once",
     and not S.HandleProjectile(dockedHeavy,dockedHit,Vector(1000,0,0))
     and S.GetState(p,1)=="docked" and p:GetAmmoCount(S.Ammo)==5 and p.energy==82)
 ready(p,1);S.Activate(p,1);advance(p,0.5)
+from,to=socketRay(charge,Vector(1,0,0))
 local rail=S.TraceRail(p,from,to,1)
 check("armed resonator can be triggered by the owner's rail",rail and rail.support==charge)
 check("foreign rail cannot address another player's charge",S.TraceRail(p2,from,to,1)==nil and not S.HitRail(p2,rail))
@@ -418,6 +475,7 @@ check("deployed rail detonation succeeds once without another payment",
 check("blast excludes allied NPCs",#damages==before+1 and damages[#damages].target==foe)
 check("detonation disarms before damage callbacks and starts return",S.GetState(p,1)=="returning" and S.TraceRail(p,from,to,1)==nil)
 advance(p,0.5);ready(p,1);S.Activate(p,1);advance(p,0.5)
+from,to=socketRay(charge,Vector(1,0,0))
 local heavy=projectile(p,"explosive","weapon_d6_heavy")
 local heavyHit=S.TraceProjectile(heavy,from,to,10,1)
 check("paid heavy orb can trigger a resonator",heavyHit and S.HandleProjectile(heavy,heavyHit,Vector(1000,0,0)).kind=="consume")
@@ -447,14 +505,34 @@ p.hp=0;hooks.PlayerDeath.D6_SupportDeath(p)
 check("death removes all owned support bodies",count(p)==0 and S.Players[p]==nil)
 check("death cleanup preserves no-refill flag",p.D6_SupportSupplyGranted==supplied)
 check("cleanup never removes another player's formation",count(p2)==3)
+local previousWing={S.GetEntity(p2,1),S.GetEntity(p2,2),S.GetEntity(p2,3)}
 p2.flight=false;S.Step(p2,0.05)
-check("leaving flight removes companion entities",count(p2)==0)
-check("non-flight player cannot activate support",not S.Activate(p2,1))
+check("switching from flight to on-foot arena keeps the same three owned bodies",
+    S.CanUse(p2) and count(p2)==3 and S.GetEntity(p2,1)==previousWing[1]
+    and S.GetEntity(p2,2)==previousWing[2] and S.GetEntity(p2,3)==previousWing[3])
+p2.vehicle=true;S.Step(p2,0.05)
+check("entering a native vehicle removes the wing",not S.CanUse(p2) and count(p2)==0)
+p2.vehicle=false
+p2.observerMode=6
+check("spectators remain ineligible",not S.CanUse(p2) and not S.Ensure(p2))
+p2.observerMode=OBS_MODE_NONE
+arena=false
+check("ordinary campaign players do not receive arena escorts",not S.CanUse(p2) and not S.Ensure(p2))
+arena,missionAllows=true,false
+check("an arena mission with flight locked does not spawn an on-foot wing",not S.CanUse(p2) and not S.Ensure(p2))
+missionAllows=true
 
 local escort=pilot()
+escort.flight=false
 escort.energy=27
 for slot=1,3 do escort:SetNW2Float("D6_SupportReady"..slot,math.huge) end
 S.Ensure(escort)
+check("a living on-foot non-admin pilot receives all three arena companions",S.CanUse(escort) and count(escort)==3)
+local orphan=entity("d6_support")
+orphan:SetOwner(escort)
+orphan.D6_SupportSlot=1
+supportThink(orphan)
+check("entity think removes a body that the owner's slot no longer owns",not IsValid(orphan) and count(escort)==3)
 local escortPrism,escortGuard,escortFang=S.GetEntity(escort,1),S.GetEntity(escort,2),S.GetEntity(escort,3)
 local positions={escortPrism:GetPos(),escortGuard:GetPos(),escortFang:GetPos()}
 local dummy=enemy(470,0,0);dummy.hp=8000
@@ -500,22 +578,25 @@ check("Resonator autonomously deploys, damages a visible hostile, and returns",
 check("alternative loadout does not debit the optional stock",escort:GetAmmoCount(S.Ammo)==0 and escort.energy==27)
 
 local spider=entity("d6_spider_turret")
-spider:SetPos(Vector(2000,250,40))
+spider:SetPos(escort:GetPos()+Vector(110,80,40))
 spider:SetAngles(Angle(0,90,0))
 function spider:GetSpiderPilot() return escort end
-function spider:GetSurfaceForward() return Vector() end
-function spider:GetSurfaceNormal() return Vector() end
-escort.flight=false
+function spider:GetSurfaceForward() return Vector(0,1,0) end
+function spider:GetSpiderFrameForward() return Vector(0,1,0) end
+function spider:GetSurfaceNormal() return Vector(0,0,1) end
+local groundedWing=S.GetEntity(escort,1)
 escort:SetNW2Entity("D6_PilotedSpider",spider)
-S.Cleanup(escort);S.Ensure(escort)
+advance(escort,0.65)
 local anchored=S.GetEntity(escort,1)
+local spiderAnchor=S.Anchor(escort)
 check("supports escort the piloted spider surface instead of the hidden pilot",
-    S.CanUse(escort) and same((S.Anchor(escort)),Vector(2000,250,98))
-    and anchored:GetPos():DistToSqr(spider:GetPos())<200^2 and not S.IsHostile(escort,spider))
+    S.CanUse(escort) and anchored==groundedWing and spiderAnchor.z>spider:GetPos().z
+    and anchored:GetPos():DistToSqr(spiderAnchor)<250^2 and not S.IsHostile(escort,spider))
 ready(escort,1)
-enemy(2000,600,98)
 local socketAtSpider=S.Socket(anchored,1)
-local spiderFrom,spiderTo=socketAtSpider-Vector(0,90,0),socketAtSpider+Vector(0,90,0)
+local spiderForward=spider:GetSurfaceForward()
+enemy(socketAtSpider.x, socketAtSpider.y+350, socketAtSpider.z)
+local spiderFrom,spiderTo=socketAtSpider-spiderForward*90,socketAtSpider+spiderForward*90
 local spiderShot=projectile(spider,"energy","d6_spider_turret")
 spiderShot.D6_SpiderPilot=escort
 local contacted=S.TraceProjectile(spiderShot,spiderFrom,spiderTo,3,1)
@@ -527,6 +608,26 @@ foreignSpiderShot.D6_SpiderPilot=p
 check("a mismatched Spider pilot cannot redirect using another escort",
     not S.TraceProjectile(foreignSpiderShot,spiderFrom,spiderTo,3,1))
 escort:SetNW2Entity("D6_PilotedSpider",nil)
-S.Step(escort,0.05)
-check("releasing the spider clears the escort if scanner flight is off",count(escort)==0)
+advance(escort,0.65)
+check("leaving Spider mode returns the same wing to the on-foot pilot",
+    S.CanUse(escort) and count(escort)==3 and S.GetEntity(escort,1)==anchored
+    and anchored:GetPos():DistToSqr((S.Anchor(escort)))<250^2)
+
+local mover=pilot()
+mover:SetPos(Vector(4200,0,500))
+S.Ensure(mover)
+local movingWing={S.GetEntity(mover,1),S.GetEntity(mover,2),S.GetEntity(mover,3)}
+mover.D6Vel=Vector(2300,0,1100)
+mover.velocity=mover.D6Vel
+local largestStep=0
+for _=1,24 do
+    local previous=movingWing[1]:GetPos()
+    mover:SetPos(mover:GetPos()+mover.D6Vel*0.05)
+    advance(mover,0.05,true)
+    largestStep=math.max(largestStep,previous:Distance(movingWing[1]:GetPos()))
+end
+check("the same wing keeps up with a fast climbing pilot through swept steps",
+    largestStep>0 and largestStep<350 and count(mover)==3
+    and S.GetEntity(mover,1)==movingWing[1] and S.GetEntity(mover,2)==movingWing[2] and S.GetEntity(mover,3)==movingWing[3]
+    and movingWing[1]:GetPos():DistToSqr((S.Anchor(mover)))<350^2)
 print(string.format("\n%d support contract checks passed; live GMod verification remains required.",passed))
