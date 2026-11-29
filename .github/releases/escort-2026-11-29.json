@@ -1,8 +1,8 @@
 {
   "revision": "fcd3c5c07036c243f1a776a1904ad1f550a5cca9",
   "release_tag": "abaddon-2026-11-29-escort",
-  "release_id": null,
-  "release_mode": "draft",
+  "release_id": 462615864,
+  "release_mode": "publish",
   "addon_archive": "Abaddon-Spider-GMod.zip",
   "art_archive": "Abaddon-Spider-Blender.zip",
   "art_root": "DRMD-6DOF/art/spider/",
