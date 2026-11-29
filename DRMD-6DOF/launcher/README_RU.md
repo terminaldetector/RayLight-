@@ -77,6 +77,8 @@ GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-H=windowsg
 python3 DRMD-6DOF/tools/package_windows.py --go /path/to/go --out /path/to/output
 ```
 
+Для полного выпуска укажите `--launcher-exe /path/to/AbaddonLauncher.exe` и `--native-archive /path/to/Abaddon-Native-FlightLab-Win32.zip`. Используйте EXE из успешного Windows CI для выпускаемой ревизии и сборку Flight Lab из соответствующего native CI. Вложенный ZIP располагается рядом с EXE, а его контрольная сумма записывается в `BUILD_INFO.json`.
+
 Скрипт упаковывает текущий чистый Git HEAD, создаёт manifest с полной revision и проверяет наличие всех указанных payload-файлов. `AbaddonLauncher.exe --smoke-ui` открывает окно, проверяет создание контролов и закрывает его без установки/запуска игры; режим предназначен для Windows CI.
 
 Проверки ядра установки и Win32 UI не заменяют запуск лицензированного GMod/HL2 и проверку сцены в графическом клиенте. Точный состав поставки задаётся `abaddon-build.json`; предыдущие снимки/превью в `captures` не являются новыми кадрами данной сборки.
