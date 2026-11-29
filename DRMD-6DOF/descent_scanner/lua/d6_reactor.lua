@@ -11,8 +11,8 @@ local R = D6_Reactor
 if CLIENT then return end
 
 local current
-local storyProfile = {hull = 455, coolant = 65, criticalDelay = 5.2}
-local rogueProfile = {hull = 315, coolant = 53, criticalDelay = 4.2}
+local storyProfile = {hull = 455, coolant = 65, criticalDelay = 5.2, counter = 54}
+local rogueProfile = {hull = 315, coolant = 53, criticalDelay = 4.2, counter = 42}
 
 local function named(name)
     return ents.FindByName(name)[1]
@@ -111,6 +111,7 @@ function R.Busy()
 end
 
 local function setPhase(state, phase, order)
+    if state.phase ~= phase then D6_ReactorHazards.Reset(state) end
     state.phase, state.order = phase, order
     state.core:SetReactorPhase(phase)
     sync()
@@ -191,10 +192,15 @@ end
 function R.Hit(ent, damage)
     if damage:GetDamage() <= 0 or not R.Hittable(ent, damage:GetAttacker()) then return end
     local state = current
-    local hp = math.max(0, ent:Health() - math.max(1, math.floor(damage:GetDamage()+.5)))
+    local previous = ent:Health()
+    local hp = math.max(0, previous - math.max(1, math.floor(damage:GetDamage()+.5)))
     ent:SetHealth(hp)
     ent:SetHealthFraction(hp / ent:GetMaxHealth())
-    if hp > 0 then sync(); return end
+    if hp > 0 then
+        if ent == state.core then D6_ReactorHazards.Counter(state, previous-hp) end
+        sync()
+        return
+    end
     ent:SetNodeEnabled(false)
     if ent == state.core then breach(state); return end
 
@@ -210,14 +216,7 @@ function R.Hit(ent, damage)
     sync()
 end
 
-timer.Create("D6_ReactorControl", .12, 0, function()
-    local state = current
-    if not state or state.phase == 0 then return end
-    if not IsValid(state.core) then
-        if state.rogue and state.onResult then state.onResult(false) end
-        return
-    end
-    local now = CurTime()
+local function updatePhase(state, now)
     if state.criticalAt and state.phase == R.Cooling then
         state.core:SetCharge(.74 + .26 * math.Clamp(1-(state.criticalAt-now)/state.profile.criticalDelay, 0, 1))
         if now >= state.criticalAt then
@@ -231,14 +230,30 @@ timer.Create("D6_ReactorControl", .12, 0, function()
         local center = state.owner:WorldSpaceCenter()
         if now >= state.deadline then
             state.onResult(false)
-            return
+            return false
         end
         if center:DistToSqr(state.goal) <= 112^2 and
             not util.TraceLine({start=center, endpos=state.goal, mask=MASK_SOLID_BRUSHONLY}).Hit then
             state.onResult(true)
-            return
+            return false
         end
     end
+    return true
+end
+
+hook.Add("Tick", "D6_ReactorControl", function()
+    local state = current
+    if not state or state.phase == 0 then return end
+    local now = CurTime()
+    if now >= (state.nextControl or 0) then
+        state.nextControl = now + .12
+        if not IsValid(state.core) then
+            if state.rogue and state.onResult then state.onResult(false) end
+            return
+        end
+        if not updatePhase(state, now) then return end
+    end
+    -- Sample live beam contact per movement tick; keep phase and HUD work throttled.
     D6_ReactorHazards.Tick(state, now)
 end)
 

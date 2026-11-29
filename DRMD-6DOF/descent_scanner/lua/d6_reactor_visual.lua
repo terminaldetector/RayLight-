@@ -163,6 +163,7 @@ D6_ReactorVisual = {}
 local R = D6_ReactorVisual
 local blue, red, gold = Color(88,190,255), Color(255,61,37), Color(255,174,71)
 local white = Color(247,241,223)
+local vent = Color(145,230,209)
 local glow = Material("sprites/light_glow02_add")
 local discharge = Material("sprites/laserbeam")
 
@@ -223,20 +224,21 @@ function R.Draw(ent)
         return
     end
 
-    local openingGoal = phase >= 2 and 1 or 0
+    local venting = phase == 2 and now < ent:GetNW2Float("D6_ReactorStaggerUntil", 0)
+    local openingGoal = phase >= 2 and (venting and 1.23 or 1) or 0
     local opening = math.Approach(ent.D6_ReactorOpening or 0, openingGoal, FrameTime()*.73)
     ent.D6_ReactorOpening = opening
     local liquidInk = charge < .72 and colorBetween(blue,gold,charge/.72) or
         colorBetween(gold,red,(charge-.72)/.28)
-    local ink = phase == 3 and colorBetween(red,gold,.3+.25*math.sin(tick*15)) or liquidInk
-    local pulse = .55 + .18*math.sin(tick*(4 + charge*8)) + .19*charge
+    local ink = venting and vent or phase == 3 and colorBetween(red,gold,.3+.25*math.sin(tick*15)) or liquidInk
+    local pulse = venting and .61 or .55 + .18*math.sin(tick*(4 + charge*8)) + .19*charge
     local up, slide = angles:Up(), 51*opening
     art.Draw("reactor_frame", pos, angles, 1, phase == 3 and red or blue, pulse, true)
     art.Draw("reactor_shutter_upper", pos + up*slide, angles, 1, ink, pulse, true)
     art.Draw("reactor_shutter_lower", pos - up*slide, angles, 1, ink, pulse, true)
     art.Draw("reactor_vessel", pos, angles, 1, ink, (.26 + opening*.74)*pulse, true)
 
-    local spin = (ent.D6_ReactorSpin or 0) + FrameTime()*(24 + charge*80 + (1-health)*21)
+    local spin = (ent.D6_ReactorSpin or 0) + FrameTime()*(venting and 27 or 24 + charge*80 + (1-health)*21)
     ent.D6_ReactorSpin = spin % 360
     for _, side in ipairs({-1,1}) do
         local rotor = Angle(angles.p, angles.y, angles.r)
@@ -245,7 +247,7 @@ function R.Draw(ent)
     end
 
     glowAt(pos, ink, 84 + 96*opening, pulse * (.2 + .8*opening))
-    if opening > .35 then
+    if not venting and opening > .35 then
         for index = 0, 3 do arc(pos, angles, now, phase, index, ink) end
     end
     lightFor(ent, ink, 176 + opening*130, pulse*(.65 + opening*.6), now)
