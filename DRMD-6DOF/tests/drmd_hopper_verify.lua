@@ -107,9 +107,27 @@ local function verifyAssets()
     end
     local muzzle = boss:LookupAttachment("muzzle")
     local socket = muzzle > 0 and boss:GetAttachment(muzzle)
-    return required("compiled model, nine animation sequences and muzzle resolve",
+    if not required("compiled model, nine animation sequences and muzzle resolve",
         boss:GetModel() == model and #missing == 0 and socket and socket.Pos.z > boss:GetPos().z + 300,
-        ("model=%s muzzle=%d missing=%s"):format(boss:GetModel(), muzzle, table.concat(missing, ",")))
+        ("model=%s muzzle=%d missing=%s"):format(boss:GetModel(), muzzle, table.concat(missing, ","))) then return false end
+
+    local materials = boss:GetMaterials()
+    local textures, badSlots, resolved = {}, {}, 0
+    for _, name in ipairs(materials) do
+        local material = Material(name)
+        local texture = material:GetString("$basetexture")
+        local slot = name:match("^models/drmd/(hopper_[%w_]+)$")
+        if material:IsError() or not slot or texture ~= "drmd/drmd_finish_" .. slot
+            or textures[texture] or not file.Exists("materials/" .. texture .. ".vtf", "GAME") then
+            badSlots[#badSlots + 1] = name .. "=" .. tostring(texture)
+        else
+            textures[texture], resolved = true, resolved + 1
+        end
+    end
+    check("compiled Hopper resolves dedicated color textures on all material slots",
+        #materials == 16 and resolved == 16,
+        ("mounted=%d/%d unresolved=%s"):format(resolved, #materials, table.concat(badSlots, ",")))
+    return true
 end
 
 local function hitCore(amount)
@@ -185,7 +203,7 @@ local function takeoff()
         from = copyVector(plan.from), to = copyVector(plan.to), height = plan.height, duration = plan.duration,
         yaw = plan.yaw, started = plan.started, unchanged = true, lifted = false, vitals = pilotVitals(),
         stimulus = trial.offset and movement > 300 ^ 2 or not trial.offset and movement < 2 ^ 2,
-        samples = 0, maxError = 0,
+        samples = 0, maxError = 0, maxLift = 0,
     }
     reference = reference or flight
     pilotPoint = destination
@@ -201,6 +219,7 @@ local function sampleFlight()
         and math.abs(math.AngleDifference(boss:GetAngles().y, flight.yaw)) <= 0.1
     flight.lifted = flight.lifted or position.z > math.max(flight.from.z, flight.to.z) + 120
     local progress = math.Clamp((CurTime() - flight.started) / flight.duration, 0, 1)
+    flight.maxLift = math.max(flight.maxLift, position.z - Lerp(progress, flight.from.z, flight.to.z))
     if sampleTimes[flight.samples + 1] and progress >= sampleTimes[flight.samples + 1] then
         -- Compare at the observed normalized time to account for server tick rounding.
         local expected = LerpVector(progress, flight.from, flight.to) + up * (4 * flight.height * progress * (1 - progress))
@@ -215,6 +234,11 @@ local function verifyFlight()
         and math.abs(math.AngleDifference(flight.yaw, reference.yaw)) <= 0.1
     local maxSpeed = (flight.from:Distance(flight.to) + 4 * flight.height) / flight.duration
     local tolerance = 5 + maxSpeed * 2 * engine.TickInterval()
+    local elevatedApex = 1.12 * (490 + math.min(145, flight.from:Distance(flight.to) * 0.075))
+    local apexTolerance = 3 + 4 * elevatedApex * (3 * engine.TickInterval() / flight.duration) ^ 2
+    check("open-site apex reaches the elevated trajectory with pilot " .. trials[cycle].name,
+        math.abs(flight.height - elevatedApex) <= 0.1 and math.abs(flight.maxLift - elevatedApex) <= apexTolerance,
+        ("expected=%.1f SU planned=%.1f SU observed=%.1f SU"):format(elevatedApex, flight.height, flight.maxLift))
     check("same committed jump with pilot " .. trials[cycle].name,
         same and flight.stimulus and flight.lifted and flight.unchanged and flight.samples == #sampleTimes
         and flight.maxError <= tolerance and boss:GetPos():DistToSqr(flight.to) <= 4 ^ 2,
