@@ -12,7 +12,10 @@ import (
 	"strings"
 )
 
-const nativeLabMap = "d6_native_flightlab"
+const (
+	nativeLabMap = "d6_native_flightlab"
+	hopperMap    = "gm_flatgrass"
+)
 
 type mapChoice struct {
 	name  string
@@ -30,7 +33,10 @@ func targetMaps(target Target) []mapChoice {
 		{"d6_relay_vault", "Арена — Relay Vault"},
 	}
 	if target == TargetGMod {
-		maps = append(maps, mapChoice{"d6_rogue_reactor", "Roguelike — Reactor"})
+		maps = append(maps,
+			mapChoice{"d6_rogue_reactor", "Roguelike — Reactor"},
+			mapChoice{hopperMap, "Hopper V1 — gm_flatgrass (Sandbox)"},
+		)
 	}
 	return maps
 }

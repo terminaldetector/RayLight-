@@ -12,9 +12,11 @@
 
 **GMod:** полёт 6DOF, боевое ядро PR #1, мины, ангар, прогрессия и три слота / пять типов саппортов Granada из PR #2. Основная арена — `d6_relay_vault`, сюжет проходит через `d6_city17_drain` и `d6_reactor_escape`. Для режима roguelike доступен старт на `d6_rogue_reactor`.
 
+**Hopper V1 в GMod.** В списке «Старт» выберите «Hopper V1 — gm_flatgrass (Sandbox)» и нажмите «Установить и запустить». Лаунчер проверит штатную карту GMod и файлы Hopper в аддоне. После загрузки вызовите босса через **Q → Abaddon → Юниты → Hopper V1**.
+
 **Half-Life 2 — карты и модели.** Лаунчер устанавливает `maps`, `models` и `materials` для просмотра в штатном Half-Life 2 (Steam App 220).
 
-**HL2 · Flight Lab (эксперимент).** Выберите зарегистрированный в Steam Source SDK Base 2013 Singleplayer (App 243730) и отдельно собранный мод `abaddon_native`. Лаунчер ищет мод в `steamapps/sourcemods` и принимает ручной путь. Кнопка «Запустить» становится доступной после проверки `gameinfo.txt`, библиотек `bin/client.dll` и `bin/server.dll` сборки Flight Lab для Win32 и `maps/d6_native_flightlab.bsp`. Для сборки используйте исходники и инструкцию `DRMD-6DOF/native/hl2/README.md`. Windows-библиотеки Flight Lab требуют отдельной сборки из Source SDK.
+**HL2 · Flight Lab (эксперимент).** Установите в Steam Source SDK Base 2013 Singleplayer (App 243730). Из архива `Abaddon-Native-FlightLab-Win32.zip` рядом с лаунчером перенесите папку `abaddon_native` в `steamapps/sourcemods`. Перезапустите Steam и выберите Flight Lab в лаунчере. Лаунчер ищет мод в `steamapps/sourcemods` и принимает ручной путь. Кнопка «Запустить» становится доступной после проверки `gameinfo.txt`, библиотек `bin/client.dll` и `bin/server.dll` для Win32 и карты `maps/d6_native_flightlab.bsp`. Для самостоятельной сборки используйте [исходники и инструкцию](../native/hl2/README.md).
 
 ## Что делают кнопки
 
