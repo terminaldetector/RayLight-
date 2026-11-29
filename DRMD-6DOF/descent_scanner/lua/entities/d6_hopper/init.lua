@@ -190,6 +190,16 @@ local function arcPoint(plan, progress)
     return LerpVector(progress, plan.from, plan.to) + up * (4 * plan.height * progress * (1 - progress))
 end
 
+local function clearArc(boss, plan)
+    local previous = plan.from
+    for index = 1, 16 do
+        local nextPoint = arcPoint(plan, index / 16)
+        if not boss:TraceHopperSpace(previous, nextPoint, plan.yaw) then return false end
+        previous = nextPoint
+    end
+    return true
+end
+
 function ENT:BuildHopperPlan(observation)
     local from = self:GetPos()
     local yaw = self:GetAngles().y
@@ -205,18 +215,14 @@ function ENT:BuildHopperPlan(observation)
         local to = self:FindGroundAt(from + delta * fraction, yaw)
         if to and math.abs(to.z - from.z) <= 120 then
             local distance = (to - from):Length()
-            local plan = {from = from, to = to, yaw = yaw, height = 490 + math.min(145, distance * 0.075),
+            -- Granada fixes the landing point at takeoff. The 3D clearance
+            -- above that path is tuned for Source rather than read from sprite pixels.
+            local baseApex = 490 + math.min(145, distance * 0.075)
+            local plan = {from = from, to = to, yaw = yaw, height = baseApex * 1.12,
                 duration = math.Clamp(1.03 + distance / 6600, 1.03, 1.32)}
-            local previous, clear = from, true
-            for index = 1, 16 do
-                local nextPoint = arcPoint(plan, index / 16)
-                if not self:TraceHopperSpace(previous, nextPoint, yaw) then
-                    clear = false
-                    break
-                end
-                previous = nextPoint
-            end
-            if clear then return plan end
+            if clearArc(self, plan) then return plan end
+            plan.height = baseApex
+            if clearArc(self, plan) then return plan end
         end
     end
 end
