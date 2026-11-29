@@ -378,6 +378,51 @@ func TestConfigureLaunchExactSteamArgumentsAndOwnedConfig(t *testing.T) {
 	}
 }
 
+func TestConfigureLaunchHopperOnStockGModMap(t *testing.T) {
+	maps := targetMaps(TargetGMod)
+	if got := maps[len(maps)-1]; got != (mapChoice{hopperMap, "Hopper V1 — gm_flatgrass (Sandbox)"}) {
+		t.Fatalf("unexpected Hopper menu entry: %#v", got)
+	}
+	for _, target := range []Target{TargetHL2, TargetHL2Native} {
+		if targetAllowsMap(target, hopperMap) {
+			t.Fatalf("Hopper is offered for %s", target)
+		}
+	}
+
+	inst := gameAt(t, t.TempDir(), TargetGMod)
+	addon := installationDestination(inst)
+	opts := LaunchOptions{Map: hopperMap}
+	bsp := "VBSP\x14\x00\x00\x00" + strings.Repeat("\x00", 64*16+4)
+	stockMap := filepath.Join(inst.GameDir, "maps", hopperMap+".bsp")
+	put(t, filepath.Join(addon, "maps", hopperMap+".bsp"), bsp)
+	if _, _, err := ConfigureLaunch(inst, opts); err == nil || !strings.Contains(err.Error(), "Штатная карта") || !strings.Contains(err.Error(), "Steam") {
+		t.Fatalf("addon map should not satisfy the stock map check: %v", err)
+	}
+
+	put(t, stockMap, "VBSP")
+	if _, _, err := ConfigureLaunch(inst, opts); err == nil || !strings.Contains(err.Error(), "повреждена") {
+		t.Fatalf("truncated stock BSP accepted: %v", err)
+	}
+	put(t, stockMap, bsp)
+	if _, _, err := ConfigureLaunch(inst, opts); err == nil || !strings.Contains(err.Error(), "hopper_v1.mdl") {
+		t.Fatalf("missing Hopper model not reported: %v", err)
+	}
+	put(t, filepath.Join(addon, "models", "drmd", "hopper_v1.mdl"), "IDST")
+	put(t, filepath.Join(addon, "models", "drmd", "hopper_v1.vvd"), "IDSV")
+	put(t, filepath.Join(addon, "models", "drmd", "hopper_v1.dx90.vtx"), "VTX")
+	if _, _, err := ConfigureLaunch(inst, opts); err == nil || !strings.Contains(err.Error(), "init.lua") {
+		t.Fatalf("missing Hopper entity script not reported: %v", err)
+	}
+	for _, script := range []string{"init.lua", "shared.lua", "cl_init.lua"} {
+		put(t, filepath.Join(addon, "lua", "entities", "d6_hopper", script), "-- test")
+	}
+	exe, args, err := ConfigureLaunch(inst, opts)
+	want := []string{"-game", "garrysmod", "-novid", "-fullscreen", "+gamemode", "sandbox", "+map", hopperMap}
+	if err != nil || exe != inst.Executable || !reflect.DeepEqual(args, want) {
+		t.Fatalf("Hopper launch mismatch: %q %#v (%v)", exe, args, err)
+	}
+}
+
 func TestLaunchRejectsCommandInjectionAndUsesValidatedFallback(t *testing.T) {
 	root := t.TempDir()
 	inst := gameAt(t, filepath.Join(root, "HL2"), TargetHL2)

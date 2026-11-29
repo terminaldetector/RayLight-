@@ -1,0 +1,305 @@
+{
+  "model": "models/drmd/hopper_v1.mdl",
+  "coordinates": "+X forward, +Y left, +Z up, origin at ground",
+  "bones": [
+    {
+      "name": "root",
+      "parent": null
+    },
+    {
+      "name": "shell",
+      "parent": "root"
+    },
+    {
+      "name": "emitter",
+      "parent": "shell"
+    },
+    {
+      "name": "fl_hip",
+      "parent": "shell"
+    },
+    {
+      "name": "fl_knee",
+      "parent": "fl_hip"
+    },
+    {
+      "name": "fl_foot",
+      "parent": "fl_knee"
+    },
+    {
+      "name": "fl_cylinder",
+      "parent": "shell"
+    },
+    {
+      "name": "fl_rod",
+      "parent": "shell"
+    },
+    {
+      "name": "fr_hip",
+      "parent": "shell"
+    },
+    {
+      "name": "fr_knee",
+      "parent": "fr_hip"
+    },
+    {
+      "name": "fr_foot",
+      "parent": "fr_knee"
+    },
+    {
+      "name": "fr_cylinder",
+      "parent": "shell"
+    },
+    {
+      "name": "fr_rod",
+      "parent": "shell"
+    },
+    {
+      "name": "rl_hip",
+      "parent": "shell"
+    },
+    {
+      "name": "rl_knee",
+      "parent": "rl_hip"
+    },
+    {
+      "name": "rl_foot",
+      "parent": "rl_knee"
+    },
+    {
+      "name": "rl_cylinder",
+      "parent": "shell"
+    },
+    {
+      "name": "rl_rod",
+      "parent": "shell"
+    },
+    {
+      "name": "rr_hip",
+      "parent": "shell"
+    },
+    {
+      "name": "rr_knee",
+      "parent": "rr_hip"
+    },
+    {
+      "name": "rr_foot",
+      "parent": "rr_knee"
+    },
+    {
+      "name": "rr_cylinder",
+      "parent": "shell"
+    },
+    {
+      "name": "rr_rod",
+      "parent": "shell"
+    }
+  ],
+  "attachment_bind_su": {
+    "muzzle": [
+      371.0,
+      0.0,
+      645.0
+    ],
+    "emitter": [
+      365.0,
+      0.0,
+      645.0
+    ],
+    "pod_l": [
+      187.0,
+      379.0,
+      809.0
+    ],
+    "pod_r": [
+      187.0,
+      -379.0,
+      809.0
+    ],
+    "landing_fl": [
+      506.0,
+      646.0,
+      0.0
+    ],
+    "landing_fr": [
+      506.0,
+      -646.0,
+      0.0
+    ],
+    "landing_rl": [
+      -506.0,
+      646.0,
+      0.0
+    ],
+    "landing_rr": [
+      -506.0,
+      -646.0,
+      0.0
+    ]
+  },
+  "shell_center_bind_su": [
+    0.0,
+    0.0,
+    645.0
+  ],
+  "lods": [
+    {
+      "input": "hopper_v1_ref.smd",
+      "triangles": 33220,
+      "materials": [
+        "black_steel",
+        "edge",
+        "frame",
+        "hopper_amber",
+        "hopper_char",
+        "hopper_emitter_dark",
+        "hopper_emitter_lens",
+        "hopper_emitter_red",
+        "hopper_red",
+        "hopper_red_lip",
+        "hopper_shell",
+        "hopper_shell_alt",
+        "hopper_shell_lip",
+        "hot",
+        "steel",
+        "turned_steel"
+      ],
+      "bounds_su": {
+        "min": [
+          -669.391,
+          -810.893,
+          0.0
+        ],
+        "max": [
+          669.391,
+          810.893,
+          1059.0
+        ]
+      }
+    },
+    {
+      "input": "hopper_v1_lod1.smd",
+      "triangles": 12920,
+      "materials": [
+        "black_steel",
+        "edge",
+        "frame",
+        "hopper_amber",
+        "hopper_char",
+        "hopper_emitter_dark",
+        "hopper_emitter_lens",
+        "hopper_emitter_red",
+        "hopper_red",
+        "hopper_red_lip",
+        "hopper_shell",
+        "hopper_shell_alt",
+        "hopper_shell_lip",
+        "hot",
+        "steel",
+        "turned_steel"
+      ],
+      "bounds_su": {
+        "min": [
+          -669.391,
+          -810.893,
+          0.0
+        ],
+        "max": [
+          669.391,
+          810.893,
+          1059.0
+        ]
+      }
+    },
+    {
+      "input": "hopper_v1_lod2.smd",
+      "triangles": 10262,
+      "materials": [
+        "black_steel",
+        "edge",
+        "frame",
+        "hopper_amber",
+        "hopper_char",
+        "hopper_emitter_dark",
+        "hopper_emitter_lens",
+        "hopper_emitter_red",
+        "hopper_red",
+        "hopper_red_lip",
+        "hopper_shell",
+        "hopper_shell_alt",
+        "hopper_shell_lip",
+        "hot",
+        "steel",
+        "turned_steel"
+      ],
+      "bounds_su": {
+        "min": [
+          -669.391,
+          -810.893,
+          0.0
+        ],
+        "max": [
+          669.391,
+          810.893,
+          1059.0
+        ]
+      }
+    }
+  ],
+  "sequences": {
+    "ground_idle": {
+      "frames": 37,
+      "fps": 30,
+      "seconds_between_endpoints": 1.2,
+      "loop": true
+    },
+    "ground_fire": {
+      "frames": 12,
+      "fps": 30,
+      "seconds_between_endpoints": 0.3667,
+      "loop": false
+    },
+    "windup": {
+      "frames": 11,
+      "fps": 30,
+      "seconds_between_endpoints": 0.3333,
+      "loop": false
+    },
+    "takeoff": {
+      "frames": 6,
+      "fps": 30,
+      "seconds_between_endpoints": 0.1667,
+      "loop": false
+    },
+    "jump_loop": {
+      "frames": 33,
+      "fps": 30,
+      "seconds_between_endpoints": 1.0667,
+      "loop": true
+    },
+    "land": {
+      "frames": 8,
+      "fps": 30,
+      "seconds_between_endpoints": 0.2333,
+      "loop": false
+    },
+    "recover": {
+      "frames": 11,
+      "fps": 30,
+      "seconds_between_endpoints": 0.3333,
+      "loop": false
+    },
+    "hit": {
+      "frames": 9,
+      "fps": 30,
+      "seconds_between_endpoints": 0.2667,
+      "loop": false
+    },
+    "destroy": {
+      "frames": 34,
+      "fps": 30,
+      "seconds_between_endpoints": 1.1,
+      "loop": false
+    }
+  }
+}

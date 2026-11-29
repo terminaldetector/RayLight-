@@ -2,10 +2,12 @@
 """Build a pinned Windows launcher and a complete offline Abaddon source/payload ZIP."""
 import argparse
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
 import shutil
+import struct
 import subprocess
 import tempfile
 import zipfile
@@ -23,13 +25,65 @@ def sha256(path):
     return h.hexdigest()
 
 
+def prebuilt_launcher_version(go, executable):
+    data = executable.read_bytes()
+    try:
+        pe = struct.unpack_from("<I", data, 0x3c)[0]
+        machine, _, _, _, _, optional_size, characteristics = struct.unpack_from("<HHIIIHH", data, pe + 4)
+        magic = struct.unpack_from("<H", data, pe + 24)[0]
+        subsystem = struct.unpack_from("<H", data, pe + 24 + 68)[0]
+        if (data[:2] != b"MZ" or data[pe:pe + 4] != b"PE\0\0" or machine != 0x8664
+                or optional_size < 70 or magic != 0x20b or subsystem != 2 or characteristics & 0x2000):
+            raise ValueError("Expected an x64 Windows GUI executable for --launcher-exe.")
+    except struct.error as error:
+        raise ValueError("Invalid PE header in --launcher-exe.") from error
+
+    try:
+        version, *entries = run(go, "version", "-m", str(executable)).splitlines()
+        version = version.rsplit(": ", 1)[-1]
+    except (subprocess.CalledProcessError, ValueError) as error:
+        raise ValueError("Could not read Go build metadata from --launcher-exe.") from error
+    fields = [line.strip().split("\t", 2) for line in entries]
+    packages = {parts[1] for parts in fields if parts[0] == "path" and len(parts) >= 2}
+    settings = dict(parts[1].split("=", 1) for parts in fields
+                    if parts[0] == "build" and len(parts) >= 2 and "=" in parts[1])
+    if (not version.startswith("go") or packages != {"abaddon/launcher"}
+            or settings.get("GOOS") != "windows" or settings.get("GOARCH") != "amd64"):
+        raise ValueError("Expected Go build metadata for abaddon/launcher on windows/amd64.")
+    return f"go version {version} windows/amd64"
+
+
+def read_native_archive(path):
+    if path.suffix.lower() != ".zip" or any(ch in path.name for ch in "\\:"):
+        raise ValueError("Expected a ZIP file for --native-archive.")
+    content = path.read_bytes()
+    required = {"bin/client.dll", "bin/server.dll", "gameinfo.txt", "maps/d6_native_flightlab.bsp",
+                "LICENSE", "thirdpartylegalnotices.txt"}
+    try:
+        with zipfile.ZipFile(io.BytesIO(content)) as archive:
+            names = {entry.filename for entry in archive.infolist() if entry.file_size and not entry.is_dir()}
+            missing = sorted({"abaddon_native/" + name for name in required} - names)
+            if missing:
+                raise ValueError("Native archive is missing " + ", ".join(missing))
+            bad_entry = archive.testzip()
+            if bad_entry:
+                raise ValueError(f"Native archive has an invalid entry: {bad_entry}")
+    except (zipfile.BadZipFile, RuntimeError) as error:
+        raise ValueError(f"Cannot read --native-archive as a valid ZIP: {error}") from error
+    return content
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--go", default="go")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--runtime-only", action="store_true",
                         help="Package the launcher, installable content and native lab source without authoring assets")
+    parser.add_argument("--launcher-exe", type=Path, help="Use a prebuilt Windows x64 GUI Abaddon launcher")
+    parser.add_argument("--native-archive", type=Path, help="Include the built Win32 Flight Lab ZIP in the full archive")
     args = parser.parse_args()
+    if args.runtime_only and args.native_archive:
+        parser.error("--native-archive requires the full archive")
     repo = Path(__file__).resolve().parents[2]
     if run("git", "status", "--porcelain", "--untracked-files=normal", cwd=repo):
         raise SystemExit("Commit all source changes before packaging a pinned build.")
@@ -42,13 +96,24 @@ def main():
         record, path = entry.split(b"\t", 1)
         mode, _, object_id = record.decode("ascii").split()
         tracked.append((path.decode(), mode, object_id))
+    if args.native_archive and not any(path.startswith("DRMD-6DOF/native/hl2/") for path, _, _ in tracked):
+        parser.error("--native-archive requires tracked Flight Lab source in DRMD-6DOF/native/hl2/")
     args.out.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="abaddon-package-") as temporary:
         env = os.environ.copy()
         env.update(GOOS="windows", GOARCH="amd64", CGO_ENABLED="0")
         executable = Path(temporary) / "AbaddonLauncher.exe"
-        subprocess.run([args.go, "build", "-trimpath", "-buildvcs=false", "-ldflags=-H=windowsgui -s -w",
-                        "-o", str(executable), "."], cwd=repo / "DRMD-6DOF/launcher", env=env, check=True)
+        try:
+            native_content = read_native_archive(args.native_archive) if args.native_archive else None
+            if args.launcher_exe:
+                shutil.copyfile(args.launcher_exe, executable)
+                go_version = prebuilt_launcher_version(args.go, executable)
+            else:
+                subprocess.run([args.go, "build", "-trimpath", "-buildvcs=false", "-ldflags=-H=windowsgui -s -w",
+                                "-o", str(executable), "."], cwd=repo / "DRMD-6DOF/launcher", env=env, check=True)
+                go_version = run(args.go, "version")
+        except (OSError, ValueError) as error:
+            parser.error(str(error))
         payload_root = "DRMD-6DOF/descent_scanner"
         planned = {"DRMD-6DOF/INSTALL_RU.md", "DRMD-6DOF/MAPS_RU.md", "DRMD-6DOF/SYNC_RESULT_RU.md",
                    "DRMD-6DOF/WINDOWS_LAUNCHER_HANDOFF_RU.md", "DRMD-6DOF/launcher/README_RU.md",
@@ -59,10 +124,12 @@ def main():
         provenance = {
             "revision": revision,
             "export": "runtime-only" if args.runtime_only else "full-tree",
-            "go": run(args.go, "version"), "launcher_platform": "windows/amd64",
+            "go": go_version, "launcher_platform": "windows/amd64",
             "gmod": "addon", "hl2": "content-only", "hl2-native": "experimental-source-lab",
             "native_windows_game_dlls": "external-sdk-build",
         }
+        if args.launcher_exe:
+            provenance["launcher_source"] = "prebuilt"
         archive = args.out / ("Half-Life-Abaddon-Windows.zip" if args.runtime_only else "Half-Life-Abaddon-Full-Windows.zip")
         staged = archive.with_suffix(".tmp")
         sums = []
@@ -89,6 +156,10 @@ def main():
                     handoff = content
             manifest_bytes = (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode()
             add("abaddon-build.json", manifest_bytes)
+            if native_content is not None:
+                name = args.native_archive.name
+                provenance["native_windows_game_dlls"] = "included-as-native-archive"
+                provenance["native_archive"] = {"name": name, "sha256": add(name, native_content)}
             add("BUILD_INFO.json", (json.dumps(provenance, ensure_ascii=False, indent=2) + "\n").encode())
             add(executable.name, executable.read_bytes())
             go_license = Path(run(args.go, "env", "GOROOT", env=env)) / "LICENSE"

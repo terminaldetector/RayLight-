@@ -1,0 +1,68 @@
+version : 2026.04.29/24 10215 insecure
+map     : gm_flatgrass at: 0 x, 0 y, 0 z
+Recording SourceTV demo to hopper_acceptance_RdTSFF.dem...
+[D6 Hopper QA] PASS | arena runtime and compiled Hopper asset available | models/drmd/hopper_v1.mdl
+[D6 Hopper QA] PASS | test pilot connects
+[D6 Hopper QA] PASS | native PlayerSpawn entered D6 flight
+[D6 Hopper QA] PASS | flat BSP area clear of the spawn platform
+[D6 Hopper 68 @ 1.21] phase=ground duration=0.00
+[D6 Hopper QA] PASS | production Hopper factory spawns on the flat site | 5064.000000 -576.000000 -12799.968750
+[D6 Hopper QA] PASS | compiled model, nine animation sequences and muzzle resolve | model=models/drmd/hopper_v1.mdl muzzle=1 missing=
+[D6 Hopper QA] PASS | ground core accepts bullet damage | hit=NPC [68][d6_hopper] HP=1800->1770
+[D6 Hopper] round_spawn round=123 owner=68 origin=5435.000000 -576.000000 -12152.968750 velocity=1008.337463 0.000000 -292.840546
+[D6 Hopper 68 @ 1.74] launch=1 position=(5435.0 -576.0 -12153.0)
+[D6 Hopper 68 @ 2.40] phase=windup duration=0.32
+[D6 Hopper 68 @ 2.40] cycle=1 from=(5064.0 -576.0 -12798.0) landing=(6912.3 -497.8 -12798.0) apex=628.7 flight=1.31
+[D6 Hopper QA] PASS | windup keeps HP unchanged after a core hit | hit=NPC [68][d6_hopper] HP=1770->1770
+[D6 Hopper 68 @ 2.73] phase=jump duration=1.31
+[D6 Hopper QA] PASS | airborne core hit keeps HP unchanged | hit=NPC [68][d6_hopper] HP=1770->1770
+[D6 Hopper 68 @ 4.05] phase=ground duration=0.00
+[D6 Hopper 68 @ 4.05] landing damage targets=1
+[D6 Hopper QA] PASS | same committed jump with pilot stationary | samples=3 arc error=26.0 SU endpoint=6912.345703 -497.782013 -12797.968750
+[D6 Hopper QA] PASS | one landing impact on the low, nearby pilot | crush hits=1 HP+shield lost=109.0
+[D6 Hopper QA] PASS | natural ground fire creates a real boss-owned round
+[D6 Hopper] round_spawn round=123 owner=68 origin=5435.000000 -576.000000 -12152.753906 velocity=1008.314392 0.000000 -292.919861
+[D6 Hopper 68 @ 4.59] launch=2 position=(5435.0 -576.0 -12152.8)
+[D6 Hopper 68 @ 5.25] phase=windup duration=0.32
+[D6 Hopper 68 @ 5.25] cycle=1 from=(5064.0 -576.0 -12798.0) landing=(6912.3 -497.8 -12798.0) apex=628.7 flight=1.31
+[D6 Hopper 68 @ 5.58] phase=jump duration=1.31
+[D6 Hopper] round_burst round=123 count=16 origin=7642.338379 -576.000000 -12791.968750
+[D6 Hopper 68 @ 6.90] phase=ground duration=0.00
+[D6 Hopper 68 @ 6.90] landing damage targets=0
+[D6 Hopper QA] PASS | same committed jump with pilot left and up | samples=3 arc error=25.7 SU endpoint=6912.345703 -497.782013 -12797.968750
+[D6 Hopper QA] PASS | upward evasion protects the pilot | crush hits=1
+[D6 Hopper] round_spawn round=140 owner=68 origin=5435.000000 -576.000000 -12152.753906 velocity=1008.314392 0.000000 -292.919861
+[D6 Hopper 68 @ 7.44] launch=3 position=(5435.0 -576.0 -12152.8)
+[D6 Hopper 68 @ 8.10] phase=windup duration=0.32
+[D6 Hopper 68 @ 8.10] cycle=1 from=(5064.0 -576.0 -12798.0) landing=(6912.3 -497.8 -12798.0) apex=628.7 flight=1.31
+[D6 Hopper 68 @ 8.43] phase=jump duration=1.31
+[D6 Hopper] round_burst round=140 count=16 origin=7642.338379 -576.000000 -12791.968750
+[D6 Hopper 68 @ 9.75] phase=ground duration=0.00
+[D6 Hopper 68 @ 9.75] landing damage targets=0
+[D6 Hopper QA] PASS | same committed jump with pilot right | samples=3 arc error=26.0 SU endpoint=6912.345703 -497.782013 -12797.968750
+[D6 Hopper QA] PASS | right evasion protects the pilot | crush hits=1
+[D6 Hopper QA] PASS | geometry probe has real flatgrass BSP floor
+[D6 Hopper QA] PASS | separate controlled projectile and owner exist
+[D6 Hopper] round_spawn round=141 owner=139 origin=2864.000000 -2076.000000 -12449.968750 velocity=-0.000000 -0.000000 -850.000000
+[D6 Hopper QA] PASS | controlled round starts above BSP
+[D6 Hopper] round_burst round=141 count=16 origin=2864.000000 -2076.000000 -12791.968750
+[D6 Hopper] round_spawn round=158 owner=68 origin=6912.345703 -868.781982 -12152.968750 velocity=0.000000 -881.028076 -571.217590
+[D6 Hopper 68 @ 10.27] launch=4 position=(6912.3 -868.8 -12153.0)
+[D6 Hopper QA] PASS | BSP impact removes the parent and spawns exactly 16 ordinary fragments | fragments=16
+[D6 Hopper QA] PASS | fragments spread radially above the impact plane
+[D6 Hopper QA] PASS | landing impact stays single through the rest of the smoke
+[D6 Hopper 68 @ 10.45] phase=destroyed duration=0.75
+[D6 Hopper QA] PASS | lethal ground hit enters animated, non-solid destruction
+[D6 Hopper QA] PASS | cover fixture owns its own projectiles
+[D6 Hopper QA] PASS | stock cover prop can be created
+[D6 Hopper QA] PASS | frozen cover has real collision geometry
+[D6 Hopper QA] PASS | stock cover blocks the line to the active pilot
+[D6 Hopper QA] PASS | cover probe has a separate real round
+[D6 Hopper] round_spawn round=164 owner=160 origin=2654.000000 -2076.000000 -12664.968750 velocity=850.000000 0.000000 0.000000
+[D6 Hopper QA] PASS | round launches toward the covered pilot
+[D6 Hopper] round_burst round=164 count=16 origin=2808.518799 -2076.000000 -12664.968750
+[D6 Hopper QA] PASS | parent bursts on the near side of real cover
+[D6 Hopper QA] PASS | no fragment passes the far face or damages the covered pilot | HP+shield 1100.0->1100.0
+[D6 Hopper QA] PASS | destruction completes and removes the Hopper
+[D6 Hopper QA] COMPLETE | 32 checks | 0 failures
+Completed SourceTV demo "hopper_acceptance_RdTSFF.dem", recording time 11.7

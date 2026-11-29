@@ -916,6 +916,35 @@ func RollbackInstallation(inst Installation) (string, error) {
 	return destination, nil
 }
 
+func validateHopperLaunch(gameDir, addonDir string) error {
+	mapFile := filepath.Join(gameDir, "maps", hopperMap+".bsp")
+	if err := regularFile(mapFile); err != nil {
+		return fmt.Errorf("Штатная карта Garry’s Mod %s не найдена в папке maps. Проверьте целостность файлов игры в Steam. %w", hopperMap, err)
+	}
+	f, err := os.Open(mapFile)
+	if err != nil {
+		return fmt.Errorf("Не удалось открыть штатную карту Garry’s Mod %s. %w", hopperMap, err)
+	}
+	defer f.Close()
+	var header [4 + 4 + 64*16 + 4]byte
+	if _, err := io.ReadFull(f, header[:]); err != nil || string(header[:4]) != "VBSP" {
+		return fmt.Errorf("Штатная карта Garry’s Mod %s повреждена. Проверьте целостность файлов игры в Steam.", hopperMap)
+	}
+	for _, name := range []string{
+		"models/drmd/hopper_v1.mdl",
+		"models/drmd/hopper_v1.vvd",
+		"models/drmd/hopper_v1.dx90.vtx",
+		"lua/entities/d6_hopper/init.lua",
+		"lua/entities/d6_hopper/shared.lua",
+		"lua/entities/d6_hopper/cl_init.lua",
+	} {
+		if err := regularFile(filepath.Join(addonDir, filepath.FromSlash(name))); err != nil {
+			return fmt.Errorf("Hopper V1 установлен не полностью. Установите или обновите аддон Abaddon. %w", err)
+		}
+	}
+	return nil
+}
+
 func ConfigureLaunch(inst Installation, opts LaunchOptions) (string, []string, error) {
 	validated, err := ValidateInstallation(inst.Root, inst.Target)
 	if err != nil {
@@ -934,7 +963,13 @@ func ConfigureLaunch(inst Installation, opts LaunchOptions) (string, []string, e
 	if !targetAllowsMap(inst.Target, opts.Map) {
 		return "", nil, fmt.Errorf("unsupported map %q", opts.Map)
 	}
-	if opts.Map != "" {
+	switch opts.Map {
+	case hopperMap:
+		if err := validateHopperLaunch(inst.GameDir, targetDir); err != nil {
+			return "", nil, err
+		}
+	case "":
+	default:
 		mapFile := filepath.Join(targetDir, "maps", opts.Map+".bsp")
 		if err := regularFile(mapFile); err != nil {
 			return "", nil, fmt.Errorf("карта %s не установлена; сначала установите пакет Abaddon: %w", opts.Map, err)

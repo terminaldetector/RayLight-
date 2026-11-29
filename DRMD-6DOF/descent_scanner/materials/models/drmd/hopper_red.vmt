@@ -1,0 +1,5 @@
+VertexLitGeneric
+{
+ "$basetexture" "drmd/drmd_finish_siege_plate"
+ "$color" "[0.6000 0.1843 0.1961]"
+}
