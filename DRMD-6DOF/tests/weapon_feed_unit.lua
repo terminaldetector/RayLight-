@@ -170,9 +170,15 @@ check("rare pickup does not refill mines or unowned BFG", F.Restock(mineOwner, t
 -- Real rail charge/release code, with only world/trace/transport boundaries stubbed.
 D6_Wep.ShootAng = function() return {Forward=function() return Vector(1, 0, 0) end} end
 D6_Wep.MuzzleFor = function() return Vector() end
-D6_Wep.CombatTrace = function(trace) return {Hit=false, HitPos=trace.endpos} end
+D6_Wep.CombatTrace = function(trace) return {Hit=false, HitPos=trace.endpos, Fraction=1} end
 D6_Wep.ApplyRecoil = function() end
 D6_Wep.MarkShot = function() end
+-- Load the actual portal ray loop with no mounted gates in the payment fixture.
+local gatesFile = assert(io.open(root .. "d6_gates.lua", "r"))
+local gates = gatesFile:read("*a"); gatesFile:close()
+local ray = assert(gates:match('(function G.TraceBeam.-)\nend\n'))
+D6_Gates = {}
+assert(load("local G=D6_Gates; local findCrossing=function() end; "..ray.."\nend", "@d6_gates.lua:TraceBeam"))()
 SWEP = {Primary={}, Secondary={}}
 dofile(root .. "weapons/weapon_d6_railmk2.lua")
 local railOwner = pilot()

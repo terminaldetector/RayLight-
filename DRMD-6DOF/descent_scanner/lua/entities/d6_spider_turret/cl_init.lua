@@ -57,7 +57,8 @@ function ENT:PoseSpiderLegs()
     local forward = self:GetForward()
     local rig = self:GetSpiderRig()
     local mode = self:GetSpiderContactMode()
-    if mode == self.Falling or self:GetSequenceName(self:GetSequence()) == "destroy" then return end
+    local death = D6_ActorDestruction
+    if mode == self.Falling or death and death.Progress(self) or self:GetSequenceName(self:GetSequence()) == "destroy" then return end
     local bones = legBones(self, self:GetSpiderForm())
     local now = CurTime()
 
@@ -113,6 +114,12 @@ function ENT:Draw()
     local rig = self:GetSpiderRig()
     local reach = rig.reach + 28
     self:SetRenderBounds(Vector(-reach, -reach, -rig.height - rig.lift), Vector(reach, reach, rig.height))
-    self:DrawModel()
-    if D6_SpiderEffects then D6_SpiderEffects.Draw(self) end
+    local death = D6_ActorDestruction
+    local progress = death and death.Progress(self)
+    if progress then
+        death.DrawModel(self, progress)
+    else
+        self:DrawModel()
+        if D6_SpiderEffects then D6_SpiderEffects.Draw(self) end
+    end
 end

@@ -138,11 +138,13 @@ local function D6_Activate(ply)
     ply:SetNWBool("D6AlwaysRun", false)
     ply:SetModel(D6_Arsenal.Scanner.model)
     ply:SetModelScale(D6_Arsenal.Scanner.scale, 0)
+    D6_Spatial.SetScannerHull(ply, true)
     ply:SetVelocity(-ply:GetVelocity())
 
     net.Start("D6_Toggle")
         net.WriteEntity(ply); net.WriteBool(true)
     net.Broadcast()
+    D6_Gates.SetPlayerView(ply, ply:EyeAngles())
 
     if D6_Session.GiveLoadout and not ply.D6_GivenForLife then
         D6_Session.GiveLoadout(ply)
@@ -162,7 +164,9 @@ local function D6_Deactivate(ply)
     ply:SetNWBool("D6AlwaysRun", false)
     if ply.D6OldModel then ply:SetModel(ply.D6OldModel) end
     ply:SetModelScale(ply.D6OldScale or 1, 0)
+    D6_Spatial.SetScannerHull(ply, false)
     ply.D6OldModel, ply.D6OldScale, ply.D6Ang, ply.D6AngSynced, ply.D6AngApply = nil, nil, nil, nil, nil
+    ply.D6_GateViewPending = nil
 
     net.Start("D6_Toggle")
         net.WriteEntity(ply); net.WriteBool(false)
@@ -259,8 +263,10 @@ if SERVER then
     end)
 
     hook.Add("PlayerSpawn", "D6_Reset", function(ply)
+        D6_Spatial.SetScannerHull(ply, false)
         ply.D6On, ply.D6_GivenForLife = false, false
         ply.D6OldModel, ply.D6OldScale, ply.D6Ang, ply.D6AngSynced, ply.D6AngApply = nil, nil, nil, nil, nil
+        ply.D6_GateCommand, ply.D6_GateViewPending = nil, nil
         D6_Mobility.Reset(ply)
         ply.D6AlwaysRun = false
         ply.D6Vel, ply.D6ThrustCur = nil, nil
@@ -283,13 +289,15 @@ end
 
 -- ── Синхронизация угла ────────────────────────────────────
 if SERVER then
-    net.Receive("D6_AngSync", function(_, sender)
+    net.Receive("D6_AngSync", function(length, sender)
         if not IsValid(sender) or not sender.D6On then return end
+        if length <= 16 or net.ReadUInt(16) ~= (sender.D6_GateSequence or 0) then return end
         local now = CurTime()
-        if now < (sender.D6AngApply or 0) then return end
-        sender.D6AngApply = now + ANG_RATE
+        if not sender.D6_GateViewPending and now < (sender.D6AngApply or 0) then return end
         local ang = net.ReadAngle()
         if ang.p ~= ang.p or ang.y ~= ang.y or ang.r ~= ang.r then return end
+        sender.D6_GateViewPending = nil
+        sender.D6AngApply = now + ANG_RATE
         sender.D6AngSynced = ang
         sender:SetAngles(ang)
         net.Start("D6_AngSync", true)
@@ -304,13 +312,13 @@ end
 if SERVER then
     hook.Add("SetupMove", "D6_Flight_Move", function(ply, move, command)
         if not ply.D6On or ply:InVehicle() or ply:GetMoveType() ~= MOVETYPE_WALK then return end
+        if D6_Spatial.OwnsMove(ply) then return end
         local dt = engine.TickInterval()
         local params = ply.D6_Params or {}
         local mobility = D6_Mobility
         local origin = move:GetOrigin()
-        local mins, maxs = ply:GetHull()
-        if ply:Crouching() then mins, maxs = ply:GetHullDuck() end
-        local center = ply:WorldSpaceCenter() + origin - ply:GetPos()
+        local mins, maxs = D6_Spatial.PlayerHull(ply)
+        local center = origin + (mins + maxs)*0.5
         local input = mobility.Steering(command)
         if input:LengthSqr() > 1 then input:Normalize() end
         ply.D6Vel = ply.D6Vel or Vector()
@@ -338,7 +346,8 @@ if SERVER then
 
         local engines = D6_Energy.GetAlloc(ply, "engines")
         local boost = ply.D6AlwaysRun and Lerp(engines, 1.3, 1.9) or 1
-        local angles = command:GetViewAngles()
+        local angles = ply.D6_GateViewPending and ply.D6AngSynced or command:GetViewAngles()
+        if ply.D6_GateViewPending then command:SetViewAngles(angles) end
         local thrust = (angles:Forward()*input.x + angles:Right()*(input.y*CFG.strafeMult)
             + angles:Up()*(input.z*CFG.vertMult)) * (params.accel or CFG.accel)*boost
         local spool = thrust:LengthSqr() >= ply.D6ThrustCur:LengthSqr() and CFG.spoolUp or CFG.spoolDown
@@ -347,7 +356,12 @@ if SERVER then
         if attached then inertia = math.min(inertia, 0.34) end
         local vel = ply.D6Vel * CFG.inertia^(dt*60*inertia) + ply.D6ThrustCur*dt
         local idle = math.Clamp((now - lastInput - CFG.idleGravSec)/CFG.idleGravRamp, 0, 1)
-        vel.z = vel.z - (20 + (params.gravity or CFG.gravity)*idle)*dt
+        local gravity, field = D6_Spatial.GravityAt(center)
+        if field then
+            vel = vel + gravity * (0.75 * dt)
+        else
+            vel.z = vel.z - (20 + (params.gravity or CFG.gravity)*idle)*dt
+        end
 
         local speed = vel:Length()
         if speed > 0 then
@@ -362,7 +376,8 @@ if SERVER then
         end
         ply.D6Vel = vel
 
-        if not D6_Gates.MovePlayer(ply, move, command, dt) then
+        local crossed = D6_Gates.MoveFlightPlayer(ply, move, command, dt, vel)
+        if not crossed then
             local impact = util.TraceHull({start = origin, endpos = origin + vel*dt, filter = ply,
                 mins = mins, maxs = maxs, mask = MASK_PLAYERSOLID_BRUSHONLY})
             local inward = impact.Hit and vel:Dot(impact.HitNormal) or 0

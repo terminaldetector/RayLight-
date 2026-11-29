@@ -112,20 +112,6 @@ local SEEKER_DRIFT_SPD  = 260    -- Скорость дрейфа при уде�
 -- =========================================================
 -- ВСПОМОГАТЕЛЬНАЯ: найти ближайшего игрока в 6DOF-режиме
 -- =========================================================
-local function FindNearest6DOFPlayer(pos, maxRange)
-    local best, bestDistSq = nil, (maxRange or 99999) ^ 2
-    for _, ply in ipairs(player.GetAll()) do
-        if ply:Alive() and ply:GetNWBool("D6On", false) then
-            local dSq = pos:DistToSqr(ply:GetPos())
-            if dSq < bestDistSq then
-                bestDistSq = dSq
-                best       = ply
-            end
-        end
-    end
-    return best
-end
-
 -- =========================================================
 -- ВСПОМОГАТЕЛЬНАЯ: безопасный взрыв + визуальный эффект
 -- =========================================================
@@ -215,8 +201,6 @@ hook.Add("Think", "D6Frags_WormAI", function()
         if not IsValid(npc) or npc.D6_Variant ~= "worm" then continue end
 
         local myPos = npc:GetPos()
-        local enemy = FindNearest6DOFPlayer(myPos, 2500)
-
         -- Смерть → взрыв (один раз)
         if npc:Health() <= 0 and not npc.D6_Exploded then
             npc.D6_Exploded = true
@@ -229,9 +213,18 @@ hook.Add("Think", "D6Frags_WormAI", function()
             continue
         end
 
-        if not IsValid(enemy) then continue end
+        local now=CurTime()
+        local enemy,seen=D6_EnemyAI.Observe(npc,2500,now)
+        if not IsValid(enemy) then
+            if seen and now>=(npc.D6_WormSearchAt or 0) then
+                npc.D6_WormSearchAt=now+.42
+                npc:SetLastPosition(seen)
+                npc:SetSchedule(SCHED_FORCED_GO_RUN)
+            end
+            continue
+        end
 
-        local targetPos = enemy:GetPos()
+        local targetPos = seen
         local dist      = myPos:Distance(targetPos)
 
         -- Ориентация к врагу
@@ -240,7 +233,7 @@ hook.Add("Think", "D6Frags_WormAI", function()
         npc:SetAngles(LerpAngle(FrameTime() * 4, npc:GetAngles(), faceAng))
 
         -- Прыжок к дрону (если дрон в воздухе — прыгаем вверх-вперёд)
-        if CurTime() > (npc.D6_NextJump or 0) and dist < 800 then
+        if CurTime() > (npc.D6_NextJump or 0) and dist < 800 and D6_EnemyAI.CanSee(npc,enemy) then
             npc.D6_NextJump = CurTime() + WORM_JUMP_CD
 
             local jumpDir = (targetPos - myPos):GetNormalized()
@@ -251,6 +244,8 @@ hook.Add("Think", "D6Frags_WormAI", function()
             local phys = npc:GetPhysicsObject()
             if IsValid(phys) then
                 phys:SetVelocity(jumpDir * WORM_JUMP_SPEED)
+            elseif npc:GetEnemy()~=enemy then
+                npc:SetEnemy(enemy)
             end
 
             npc:EmitSound("npc/fast_zombie/fz_attack_fast" ..
@@ -258,7 +253,7 @@ hook.Add("Think", "D6Frags_WormAI", function()
         end
 
         -- Ближний укус
-        if CurTime() > (npc.D6_NextBite or 0) and dist < WORM_BITE_RANGE then
+        if CurTime() > (npc.D6_NextBite or 0) and dist < WORM_BITE_RANGE and D6_EnemyAI.CanSee(npc,enemy) then
             npc.D6_NextBite = CurTime() + WORM_BITE_CD
 
             local dmg = DamageInfo()
@@ -315,11 +310,12 @@ hook.Add("Think", "D6Frags_WheatleyAI", function()
         local phys  = npc:GetPhysicsObject()
         if not IsValid(phys) then continue end
 
-        local enemy = FindNearest6DOFPlayer(myPos, 2500)
-        local dist  = IsValid(enemy) and myPos:Distance(enemy:GetPos()) or 9999
+        local now=CurTime()
+        local enemy,seen=D6_EnemyAI.Observe(npc,2500,now)
+        local dist=IsValid(enemy) and myPos:Distance(seen) or math.huge
 
         -- ── Детонация при сближении ────────────────────────
-        if dist < WHEATLEY_TRIG and not npc.D6_Detonated then
+        if dist < WHEATLEY_TRIG and not npc.D6_Detonated and D6_EnemyAI.CanSee(npc,enemy) then
             npc.D6_Detonated = true
 
             npc:EmitSound("npc/scanner/scanner_talk" ..
@@ -328,7 +324,7 @@ hook.Add("Think", "D6Frags_WheatleyAI", function()
             timer.Simple(0.15, function()
                 if not IsValid(npc) then return end
                 local boomPos = npc:GetPos()
-                D6_Explode(npc, boomPos, WHEATLEY_BOOM_RAD, WHEATLEY_BOOM_DMG)
+                D6_EnemyAI.Detonate(npc,boomPos,WHEATLEY_BOOM_RAD,WHEATLEY_BOOM_DMG)
                 npc:EmitSound("ambient/explosions/explode_" ..
                     math.random(1, 9) .. ".wav", 90, 100)
                 npc:Remove()
@@ -349,7 +345,7 @@ hook.Add("Think", "D6Frags_WheatleyAI", function()
 
             -- Если есть враг — дрейфуем в его сторону, но с сильным разбросом
             if IsValid(enemy) then
-                local toEnemy = (enemy:GetPos() - myPos):GetNormalized()
+                local toEnemy = (seen-myPos):GetNormalized()
                 local jitter  = VectorRand() * 1.2  -- больше хаоса
                 npc.D6_DriftDir = (toEnemy + jitter):GetNormalized()
             else
@@ -360,6 +356,8 @@ hook.Add("Think", "D6Frags_WheatleyAI", function()
         -- Плавно ускоряемся в текущий хаотичный вектор
         local curVel   = phys:GetVelocity()
         local wantVel  = npc.D6_DriftDir * WHEATLEY_SPEED
+        if not IsValid(enemy) and seen then wantVel=D6_EnemyAI.Investigate(npc,seen,WHEATLEY_SPEED*.6,now) end
+        wantVel=D6_Swarm.Avoid(npc,wantVel)
         phys:SetVelocity(LerpVector(FrameTime() * 3, curVel, wantVel))
 
         -- Вращение — нервное, быстрое
@@ -405,14 +403,8 @@ hook.Add("Think", "D6Frags_ChopperAI", function()
         local phys  = npc:GetPhysicsObject()
         if not IsValid(phys) then continue end
 
-        local enemy = FindNearest6DOFPlayer(myPos, 3000)
-        if not IsValid(enemy) then
-            -- Нет врага — зависаем на месте
-            phys:SetVelocity(phys:GetVelocity() * 0.85)
-            continue
-        end
-
-        local enemyPos = enemy:GetPos()
+        local enemy,enemyPos=D6_EnemyAI.ObserveFlight(npc,phys,3000,150)
+        if not IsValid(enemy) then continue end
         local dist     = myPos:Distance(enemyPos)
         local dirToEnemy = (enemyPos - myPos):GetNormalized()
 
@@ -451,16 +443,7 @@ hook.Add("Think", "D6Frags_ChopperAI", function()
         if npc.D6_InReload then continue end
 
         if CurTime() > (npc.D6_NextShot or 0) then
-            -- Трассировка: смотрим, виден ли игрок
-            local tr = util.TraceLine({
-                start  = myPos,
-                endpos = enemyPos + Vector(0, 0, 30),
-                filter = npc
-            })
-
-            if tr.Entity == enemy or dist < 800 then
-                -- Один выстрел из очереди
-                D6_Patterns.AimVolley(npc,enemy,1,"kinetic",1780,CHOPPER_BULLET_DMG,nil,math.Rand(-.038,.038))
+            if D6_Patterns.AimVolley(npc,enemy,1,"kinetic",1780,CHOPPER_BULLET_DMG,nil,math.Rand(-.025,.025)) then
                 npc:EmitSound("weapons/rpg/rocketfire1.wav", 75, 140)
 
                 npc.D6_BurstLeft = npc.D6_BurstLeft - 1
@@ -567,10 +550,9 @@ hook.Add("Think", "D6Frags_ManhackAI", function()
         local phys  = npc:GetPhysicsObject()
         if not IsValid(phys) then continue end
 
-        local enemy = FindNearest6DOFPlayer(myPos, 3000)
+        local enemy,enemyPos=D6_EnemyAI.ObserveFlight(npc,phys,3000,MANHACK_SPEED*.66)
         if not IsValid(enemy) then continue end
 
-        local enemyPos = enemy:GetPos()
         local dist     = myPos:Distance(enemyPos)
 
         -- ── [D6 AI] Прокси-бип: чем ближе цель, тем чаще ───
@@ -583,7 +565,7 @@ hook.Add("Think", "D6Frags_ManhackAI", function()
         end
 
         -- ── Детонация при сближении ────────────────────────
-        if dist < MANHACK_BOOM_DIST and not npc.D6_Detonated then
+        if dist < MANHACK_BOOM_DIST and not npc.D6_Detonated and D6_EnemyAI.CanSee(npc,enemy) then
             npc.D6_Detonated = true
             local boomPos = myPos
 
@@ -591,8 +573,9 @@ hook.Add("Think", "D6Frags_ManhackAI", function()
                 math.random(1, 3) .. ".wav", 90, 60)
 
             timer.Simple(0.05, function()
-                D6_Explode(npc, boomPos, MANHACK_BOOM_RAD, MANHACK_BOOM_DMG)
-                if IsValid(npc) then npc:Remove() end
+                if not IsValid(npc) then return end
+                D6_EnemyAI.Detonate(npc,boomPos,MANHACK_BOOM_RAD,MANHACK_BOOM_DMG)
+                npc:Remove()
             end)
             continue
         end
@@ -696,14 +679,8 @@ hook.Add("Think", "D6Frags_SeekerAI", function()
         local phys  = npc:GetPhysicsObject()
         if not IsValid(phys) then continue end
 
-        local enemy = FindNearest6DOFPlayer(myPos, 4000)
-
-        if not IsValid(enemy) then
-            phys:SetVelocity(phys:GetVelocity() * 0.9)
-            continue
-        end
-
-        local enemyPos   = enemy:GetPos()
+        local enemy,enemyPos=D6_EnemyAI.ObserveFlight(npc,phys,4000,220)
+        if not IsValid(enemy) then continue end
         local dist       = myPos:Distance(enemyPos)
         local dirToEnemy = (enemyPos - myPos):GetNormalized()
 
@@ -740,21 +717,15 @@ hook.Add("Think", "D6Frags_SeekerAI", function()
         if CurTime() > (npc.D6_NextMissile or 0) then
             npc.D6_NextMissile = CurTime() + SEEKER_RELOAD_CD
 
-            -- Проверяем видимость перед залпом
-            local tr = util.TraceLine({
-                start  = myPos,
-                endpos = enemyPos,
-                filter = npc
-            })
-            -- Стреляем при прямой видимости ИЛИ дистанции < 800
-            if tr.Entity == enemy or dist < 800 then
+            if D6_EnemyAI.CanSee(npc,enemy) then
                 npc:EmitSound("weapons/rpg/rocketfire1.wav", 85, 90)
 
                 D6_Patterns.Warn(npc,enemy:WorldSpaceCenter(),.46)
                 for i = 1, SEEKER_SALVO do
                     local fireDelay = .46 + (i - 1) * .12
                     timer.Simple(fireDelay,function()
-                        if not IsValid(npc) or not IsValid(enemy) or npc:Health()<=0 or not enemy:Alive() then return end
+                        if not IsValid(npc) or npc:Health()<=0 then return end
+                        if i==1 then npc:StopSound("ambient/energy/zap_loop1.wav") end
                         local steer=D6_Patterns.HomeTowards(enemy,1.25)
                         D6_Patterns.AimVolley(npc,enemy,1+i%2,"explosive",math.min(SEEKER_MISSILE_SPD,1440),27,
                             "shot_homing",(i-2)*.056,steer)
@@ -794,15 +765,16 @@ hook.Add("Think", "D6Frags_SeekerMissilesThink", function()
 
         -- Обновляем цель: ищем ближайшего игрока
         -- (цель может сменится, если оригинальная потеряна)
-        local tgt = data.target
-        if not IsValid(tgt) or not tgt:Alive() then
-            tgt = FindNearest6DOFPlayer(missilePos, 3000)
-            data.target = tgt
+        local owner=IsValid(data.owner) and data.owner or missile:GetOwner()
+        local tgt=data.target
+        if not D6_EnemyAI.CanSee(owner,tgt,missilePos) then
+            tgt=D6_EnemyAI.FindVisiblePlayer(owner,missilePos,3000)
+            data.target=tgt
         end
 
         if not IsValid(tgt) then continue end  -- Нет цели — летим прямо
 
-        local targetPos = tgt:GetPos() + Vector(0, 0, 25)  -- чуть выше центра
+        local targetPos = tgt:WorldSpaceCenter()
         local dist      = missilePos:Distance(targetPos)
 
         -- Предсказание позиции: упреждение на время полёта

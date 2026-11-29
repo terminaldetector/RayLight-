@@ -156,7 +156,7 @@ local function sampleContact(now)
         phase, nextAt = "prism_charge", now + 0.60
     elseif phase == "prism_charge" then
         local combat = prism:GetNWString("D6_SupportCombat", "idle")
-        if combat ~= "charged_fire" and now < nextAt then return end
+        if now < nextAt and (combat ~= "charged_fire" or IsValid(contact.round)) then return end
         if not requireCheck("blaster contact arms Prism without charging again",
             combat == "charged_fire" and not IsValid(contact.round) and cells == contact.cells
             and energy >= contact.energy - 0.2 and pilot:GetNW2Float("D6_SupportReady1", 0) == contact.ready

@@ -9,7 +9,9 @@ for index = 0, ringSegments do
 end
 
 function ENT:Draw()
-    self:DrawModel()
+    local death = D6_ActorDestruction
+    local progress = death and death.Progress(self)
+    if progress then death.DrawModel(self, progress) else self:DrawModel() end
 end
 
 function ENT:Think()

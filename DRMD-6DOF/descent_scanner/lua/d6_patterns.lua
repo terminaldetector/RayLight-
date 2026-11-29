@@ -1,6 +1,7 @@
 if not SERVER then return end
 D6_Patterns = {}
 local P = D6_Patterns
+local AI = D6_EnemyAI
 util.AddNetworkString("D6_ArcDischarge")
 util.AddNetworkString("D6_RepairLink")
 
@@ -15,36 +16,37 @@ function P.Warn(npc, target, delay, settle)
 end
 
 function P.Launch(npc, from, direction, kind, speed, damage, art, steer, bank, plasma)
-    if util.TraceLine({start = npc:GetPos(), endpos = from, filter = npc, mask = MASK_SOLID_BRUSHONLY}).Hit then return end
     local missile = kind == "explosive"
     local dense = art == "shot_ion"
+    local radius=missile and 6 or dense and 7 or 3
+    if not AI.Clear(npc,npc:GetPos(),from+direction*radius,nil,radius) then return end
     local ink = plasma and Color(101,202,248) or missile and Color(247,141,89)
         or (art == "shot_arcpulse" and Color(125,219,228) or Color(253,190,109))
     local shot=D6_Wep.FireProjectile({
         owner = npc, pos = from, dir = direction, speed = speed, swept = true,
         art = art, steer = steer, muzzleFX = true, dmgClass = kind,
-        physRadius = missile and 6 or (dense and 7 or 3), artScale = dense and 1.38 or 1.12,
+        physRadius = radius, artScale = dense and 1.38 or 1.12,
         life = missile and 5 or 3, color = ink, inherit = 0, projectileTint=plasma,
         trails = {{col = ink, sw = plasma and 26 or missile and 16 or dense and 21 or 7, ew = 1, life = missile and 0.34 or 0.14}},
         onHit = function(projectile, victim, pos, normal)
             if victim == nil or not IsValid(npc) then return end
             local dtype = D6_Wep.DmgClass(kind).dmgType
-            if IsValid(victim) and victim:IsPlayer() and victim:GetNWBool("D6On") then
+            if AI.CanAttack(npc,victim) then
                 D6_Wep.DirectDamage(npc, projectile, victim, damage, dtype, direction*1200)
             end
             if missile or dense then
                 if not (IsValid(victim) and victim:IsNPC() and victim.D6_Variant) then
                     for _, ply in ipairs(player.GetAll()) do
-                        if ply == victim or not ply:Alive() or not ply:GetNWBool("D6On") then continue end
-                        local point = ply:WorldSpaceCenter()
+                        local body=AI.PlayerBody(ply)
+                        if body==victim or not AI.CanAttack(npc,body) then continue end
+                        local point=body:WorldSpaceCenter()
                         local dist = point:Distance(pos)
                         if dist > 110 then continue end
-                        local tr = util.TraceLine({start = pos + normal*3, endpos = point, filter = {npc,projectile,ply}, mask = MASK_SOLID_BRUSHONLY})
-                        if not tr.Hit then D6_Wep.DirectDamage(npc,projectile,ply,damage*(1-dist/110)*0.62,dtype) end
+                        if AI.Clear(npc,pos+normal*3,point,body) then
+                            D6_Wep.DirectDamage(npc,projectile,body,damage*(1-dist/110)*0.62,dtype)
+                        end
                     end
                 end
-                local fx = EffectData(); fx:SetOrigin(pos + normal*3); fx:SetScale(dense and 1.5 or 0.63)
-                util.Effect((dense or plasma) and "cball_explode" or "Explosion", fx)
             end
         end,
     })
@@ -54,11 +56,11 @@ end
 
 function P.AimVolley(npc, target, index, kind, speed, damage, art, spread, steer)
     local from = D6_Drones.Muzzle(npc, index)
+    if not AI.CanSee(npc,target,from) then return end
     local point = target:WorldSpaceCenter()
     local flight = math.Clamp(point:Distance(from)/speed, 0.03, 0.64)
     point = point + target:GetVelocity()*flight*0.55
-    local blocked = util.TraceLine({start = from, endpos = point, filter = {target,npc}, mask = MASK_SHOT})
-    if blocked.Hit then return end
+    if not AI.Clear(npc,from,point,target) then return end
     local axis = (point-from):Angle()
     local aim = (axis:Forward()+axis:Right()*(spread or 0)):GetNormalized()
     local bank=D6_Drones.PortBank(npc,index) or D6_Drones.PortBank(npc,1)
@@ -79,8 +81,8 @@ function P.Repair(npc, ally, slot, amount)
 end
 
 function P.HomeTowards(target, strength)
-    return function(_, position, velocity, dt)
-        if not IsValid(target) or target:Health() <= 0 then return velocity end
+    return function(projectile, position, velocity, dt)
+        if not AI.CanSee(projectile:GetOwner(),target,position) then return velocity end
         local to = target:WorldSpaceCenter()+target:GetVelocity()*0.13-position
         if to:LengthSqr() < 8^2 then return velocity end
         return LerpVector(math.min(dt*strength, 1),velocity:GetNormalized(),to:GetNormalized()):GetNormalized()*velocity:Length()
@@ -89,8 +91,7 @@ end
 
 function P.Enforcer(npc, target)
     local aim = target:WorldSpaceCenter() + target:GetVelocity()*0.10
-    local center = npc:GetPos()
-    if util.TraceLine({start = center, endpos = aim, filter = {npc, target}, mask = MASK_SOLID_BRUSHONLY}).Hit then return end
+    if not AI.CanSee(npc,target) or not AI.Clear(npc,npc:GetPos(),aim,target) then return end
     local volley = (npc.D6_EnforcerVolley or 0) + 1
     npc.D6_EnforcerVolley = volley
     local rockets = volley % 2 == 0
@@ -101,6 +102,7 @@ function P.Enforcer(npc, target)
         timer.Simple(lock + (wave - 1)*(rockets and 0.18 or 0.115), function()
             if not IsValid(npc) or npc:Health() <= 0 then return end
             if wave==1 then npc:StopSound("ambient/energy/zap_loop1.wav") end
+            if not AI.CanSee(npc,target) then return end
             local angles=npc:GetAngles()
             local right,up=angles:Right(),angles:Up()
             for side = -1, 1, 2 do
@@ -109,6 +111,7 @@ function P.Enforcer(npc, target)
                 local port=side<0 and "left" or "right"
                 local bank=rockets and ("rockets_"..port) or port
                 local muzzle=D6_Drones.Socket(npc,{x,-side*y,z},bank)
+                if not AI.Clear(npc,muzzle,aim,target) then continue end
                 local ray = (aim - muzzle):GetNormalized()
                 local height=overheat and .092 or .043
                 local direction = (ray + right*(side*0.082) + up*(wave-2)*height):GetNormalized()
@@ -128,7 +131,7 @@ local function discharge(npc, slot, aim, optic)
     local radius=optic and 13 or 8
     local width=Vector(radius,radius,radius)
     local trace=D6_Wep.CombatTrace({start=origin,endpos=origin+dir*1760,mins=-width,maxs=width,filter=npc,mask=MASK_SHOT})
-    if IsValid(trace.Entity) and trace.Entity:IsPlayer() and trace.Entity:GetNWBool("D6On") then
+    if AI.CanAttack(npc,trace.Entity) then
         D6_Wep.DirectDamage(npc,npc,trace.Entity,optic and 57 or 22,DMG_ENERGYBEAM,dir*900)
     end
     net.Start("D6_ArcDischarge",true)
@@ -143,8 +146,7 @@ end
 
 local function armamentPhase(npc,target,mode)
     local aim=target:WorldSpaceCenter()+target:GetVelocity()*.1
-    local sight=util.TraceLine({start=npc:GetPos(),endpos=aim,filter={npc,target},mask=MASK_SOLID_BRUSHONLY})
-    if sight.Hit then return end
+    if not AI.CanSee(npc,target) or not AI.Clear(npc,npc:GetPos(),aim,target) then return end
     local delay=mode==4 and .95 or .68
     npc:SetNW2Int("D6_ArcMode",mode)
     npc:SetNWBool("D6_ArcThermal",mode==5)
@@ -154,6 +156,7 @@ local function armamentPhase(npc,target,mode)
     timer.Simple(delay,function()
         if not IsValid(npc) or npc:Health()<=0 then return end
         npc:StopSound("ambient/energy/zap_loop1.wav")
+        if not AI.CanSee(npc,target) then return end
         if mode==4 then
             discharge(npc,4,aim,true)
             npc:EmitSound("ambient/energy/zap9.wav",94,75)
@@ -161,24 +164,29 @@ local function armamentPhase(npc,target,mode)
             local homing=IsValid(target) and P.HomeTowards(target,.86) or nil
             for slot=5,6 do
                 local port=D6_Drones.Muzzle(npc,slot)
+                if not AI.Clear(npc,port,aim,target) then continue end
                 local direction=(aim-port+npc:GetRight()*((slot-5.5)*67)):GetNormalized()
                 P.Launch(npc,port,direction,"explosive",890,34,"shot_mega",homing,"rack",true)
             end
             for slot=1,2 do
                 local port=D6_Drones.Muzzle(npc,slot)
+                if not AI.Clear(npc,port,aim,target) then continue end
                 P.Launch(npc,port,(aim-port):GetNormalized(),"energy",1220,14,"shot_arcpulse",nil,D6_Drones.PortBank(npc,slot))
             end
             npc:EmitSound("weapons/rpg/rocketfire1.wav",89,78)
         else
             local rail=D6_Drones.Muzzle(npc,3)
-            P.Launch(npc,rail,(aim-rail):GetNormalized(),"kinetic",3350,46,"shot_kinetic",nil,"thermal")
+            if AI.Clear(npc,rail,aim,target) then
+                P.Launch(npc,rail,(aim-rail):GetNormalized(),"kinetic",3350,46,"shot_kinetic",nil,"thermal")
+            end
             npc:EmitSound("weapons/gauss/fire1.wav",88,85)
             for pulse=1,4 do
                 timer.Simple((pulse-1)*.085,function()
-                    if not IsValid(npc) or npc:Health()<=0 then return end
+                    if not IsValid(npc) or npc:Health()<=0 or not AI.CanSee(npc,target) then return end
                     for slot=7,8 do
                         local port=D6_Drones.Muzzle(npc,slot)
                         local aimPoint=aim+npc:GetUp()*((pulse-2)*27)
+                        if not AI.Clear(npc,port,aimPoint,target) then continue end
                         P.Launch(npc,port,(aimPoint-port):GetNormalized(),"kinetic",1820,10,"shot_kinetic",nil,
                             slot==7 and "left" or "right")
                     end
@@ -192,7 +200,7 @@ end
 
 local function arcadeWaves(npc,target)
     local aim=target:WorldSpaceCenter()+target:GetVelocity()*.115
-    if util.TraceLine({start=npc:GetPos(),endpos=aim,filter={npc,target},mask=MASK_SOLID_BRUSHONLY}).Hit then return end
+    if not AI.CanSee(npc,target) or not AI.Clear(npc,npc:GetPos(),aim,target) then return end
     local cycle=(npc.D6_ArcWave or 0)+1
     npc.D6_ArcWave=cycle
     npc:SetNW2Int("D6_ArcMode",6)
@@ -204,6 +212,7 @@ local function arcadeWaves(npc,target)
             if wave==1 then npc:StopSound("ambient/energy/zap_loop1.wav") end
             local slot=1+(wave%2)
             local origin=D6_Drones.Muzzle(npc,slot)
+            if not AI.CanSee(npc,target,origin) or not AI.Clear(npc,origin,aim,target) then return end
             local axis=(aim-origin):Angle()
             local forward,right,up=axis:Forward(),axis:Right(),axis:Up()
             local bank=D6_Drones.PortBank(npc,slot)
@@ -240,8 +249,7 @@ function P.ArcElite(npc,target)
         return arcadeWaves(npc,target)
     end
     local aim=target:WorldSpaceCenter()+target:GetVelocity()*.065
-    local sight=util.TraceLine({start=npc:GetPos(),endpos=aim,filter={npc,target},mask=MASK_SOLID_BRUSHONLY})
-    if sight.Hit then return end
+    if not AI.CanSee(npc,target) or not AI.Clear(npc,npc:GetPos(),aim,target) then return end
     local mode=(npc.D6_ArcAttack or 0)%5+1
     npc.D6_ArcAttack=mode
     if mode>2 then return armamentPhase(npc,target,mode) end
@@ -254,8 +262,10 @@ function P.ArcElite(npc,target)
     timer.Simple(windup,function()
         if not IsValid(npc) or npc:Health()<=0 then return end
         npc:StopSound("ambient/energy/zap_loop1.wav")
+        if not AI.CanSee(npc,target) then return end
         if thermal then
             local origin=D6_Drones.Muzzle(npc,3)
+            if not AI.Clear(npc,origin,aim,target) then return end
             local axis=(aim-origin):Angle()
             for i=0,5 do
                 if i==2 then continue end
@@ -278,8 +288,7 @@ function P.RocketStrider(npc, player, distance)
     if distance < 245 or distance > 2400 then return end
     local origin = npc:GetPos()
     local aim = player:WorldSpaceCenter() + player:GetVelocity()*0.10
-    local sight = util.TraceLine({start = origin, endpos = aim, filter = {npc, player}, mask = MASK_SOLID_BRUSHONLY})
-    if sight.Hit then return end
+    if not AI.CanSee(npc,player) or not AI.Clear(npc,origin,aim,player) then return end
 
     local phase = (npc.D6_PatternIndex or 0) % 3 + 1
     npc.D6_PatternIndex = phase
@@ -290,7 +299,9 @@ function P.RocketStrider(npc, player, distance)
     for wave = 1, count do
         timer.Simple(windup + (wave-1)*0.25, function()
             if not IsValid(npc) or npc:Health() <= 0 then return end
+            if wave==1 then npc:StopSound("ambient/energy/zap_loop1.wav") end
             local pos = npc:GetPos()
+            if not AI.CanSee(npc,player) or not AI.Clear(npc,pos,aim,player) then return end
             local axes = (aim - pos):Angle()
             local fwd, right, up = axes:Forward(), axes:Right(), axes:Up()
             if phase == 1 then

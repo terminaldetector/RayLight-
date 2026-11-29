@@ -106,15 +106,11 @@ function SWEP:PrimaryAttack()
                 D6_Wep.DirectDamage(owner, b, hitEnt, BOLT_DMG, DMG_BULLET, dir * 1500)
             end
             if IsValid(hitEnt) then
-                local ef = EffectData(); ef:SetOrigin(hitPos); ef:SetNormal(hitNormal); ef:SetScale(1)
-                util.Effect("AR2Impact", ef)
                 b:EmitSound("weapons/crossbow/hit1.wav", 58, 130)
             end
         end,
     })
 
-    local ef = EffectData(); ef:SetOrigin(src); ef:SetNormal(dir); ef:SetScale(0.6)
-    util.Effect("MuzzleFlash", ef)
     owner:EmitSound("weapons/crossbow/bolt1.wav", 64, 118 + math.random(-6, 6))
 end
 

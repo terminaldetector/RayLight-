@@ -11,6 +11,9 @@
 [
 	radius(integer)        : "Connection radius (units)"    : 64
 	patrol_group(string)   : "Patrol group name (optional)" : ""
+    surface_route(string)  : "Spider route (BSP contact points; optional)" : ""
+    surface_order(integer) : "Order along the bidirectional contact route" : 1
+    surface_normal(vector) : "World normal pointing away from the contact" : "0 0 1"
 ]
 
 // ─── d6_npc_spawner ──────────────────────────────────────
@@ -151,4 +154,29 @@
 	// Outputs
 	output OnD6Enter(void) : "6DOF player entered the volume"
 	output OnD6Exit(void)  : "6DOF player exited the volume"
+]
+
+@PointClass base(Targetname, Angles) size(-16 -16 -16, 16 16 16) color(80 190 255)
+	= d6_spatial_volume : "Abaddon spatial volume. The point is the center of an oriented field."
+[
+	half_extents(vector)       : "Local half extents" : "192 192 192"
+	gravity_axis(choices)      : "Local gravity direction" : 0 =
+		[ 0:"Off" 1:"-Z" 2:"+Z" 3:"+X" 4:"-X" 5:"+Y" 6:"-Y" 7:"Zero gravity" ]
+	gravity_strength(integer)  : "Acceleration (units/s squared)" : 600
+	priority(integer)          : "Priority in overlapping volumes" : 0
+	wall_walk(choices)         : "Allow scanner surface attachment" : 1 = [ 0:"No" 1:"Yes" ]
+
+	input SetAxis(integer) : "Set a local direction (0 to 7)"
+	input Enable(void)     : "Restore the previous direction"
+	input Disable(void)    : "Disable this field"
+]
+
+@PointClass base(Targetname, Angles) studio("models/props_lab/reciever01b.mdl")
+	= d6_gravity_panel : "Abaddon field control. Use or shoot the panel."
+[
+	target(target_destination) : "Spatial volume"
+	gravity_axes(string)       : "Local directions to cycle (0 to 7)" : "1 2 3 4 5 6 7 0"
+
+	input Cycle(void)              : "Advance to the next configured direction"
+	output OnAxisChange(integer)   : "New gravity direction"
 ]

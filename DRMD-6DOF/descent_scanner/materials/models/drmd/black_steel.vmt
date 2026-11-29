@@ -2,4 +2,11 @@ VertexLitGeneric
 {
  "$basetexture" "drmd/drmd_finish_turned_steel"
  "$color" "[0.2784 0.3176 0.3216]"
+ "$model" "1"
+ "$nocull" "1"
+ "$phong" "1"
+ "$basemapalphaphongmask" "1"
+ "$phongexponent" "38"
+ "$phongboost" "0.19"
+ "$phongfresnelranges" "[0.08 0.4 0.8]"
 }

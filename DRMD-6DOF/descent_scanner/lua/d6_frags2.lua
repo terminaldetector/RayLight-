@@ -89,20 +89,6 @@ local PS_BALL_BOOM_D  = 120
 local PS_ORBIT_SPEED  = 15
 
 -- ─── Вспомогательные ─────────────────────────────────────
-local function FindNearest6DOFPlayer(pos, maxRange)
-    local best, bestDistSq = nil, (maxRange or 99999) ^ 2
-    for _, ply in ipairs(player.GetAll()) do
-        if ply:Alive() and ply:GetNWBool("D6On", false) then
-            local dSq = pos:DistToSqr(ply:GetPos())
-            if dSq < bestDistSq then
-                bestDistSq = dSq
-                best       = ply
-            end
-        end
-    end
-    return best
-end
-
 -- Таблица активных ГСН-ракет волны 2 (отдельная от D6_SeekerMissiles)
 D6_Wave2Missiles = D6_Wave2Missiles or {}
 
@@ -166,13 +152,8 @@ hook.Add("Think", "D6Frags2_HomingEliteAI", function()
         local phys  = npc:GetPhysicsObject()
         if not IsValid(phys) then continue end
 
-        local enemy = FindNearest6DOFPlayer(myPos, 4000)
-        if not IsValid(enemy) then
-            phys:SetVelocity(phys:GetVelocity() * 0.9)
-            continue
-        end
-
-        local enemyPos   = enemy:GetPos()
+        local enemy,enemyPos=D6_EnemyAI.ObserveFlight(npc,phys,4000,240)
+        if not IsValid(enemy) then continue end
         local dist       = myPos:Distance(enemyPos)
         local dirToEnemy = (enemyPos - myPos):GetNormalized()
 
@@ -211,11 +192,11 @@ hook.Add("Think", "D6Frags2_HomingEliteAI", function()
         if CurTime() > (npc.D6_NextMissile or 0) then
             npc.D6_NextMissile = CurTime() + REH_FIRE_CD
 
-            local tr = util.TraceLine({ start = myPos, endpos = enemyPos, filter = npc })
-            if tr.Entity == enemy or dist < 700 then
+            if D6_EnemyAI.CanSee(npc,enemy) then
                 D6_Patterns.Warn(npc,enemy:WorldSpaceCenter(),.51)
                 timer.Simple(.51,function()
-                    if not IsValid(npc) or not IsValid(enemy) or not enemy:Alive() then return end
+                    if not IsValid(npc) or npc:Health()<=0 then return end
+                    npc:StopSound("ambient/energy/zap_loop1.wav")
                     if D6_Patterns.AimVolley(npc,enemy,1,"explosive",math.min(REH_MISSILE_SPD,1430),34,
                         "shot_homing",0,D6_Patterns.HomeTowards(enemy,REH_TURN_RATE*.076)) then
                         npc:EmitSound("weapons/rpg/rocketfire1.wav",85,95)
@@ -308,13 +289,8 @@ hook.Add("Think", "D6Frags2_AAAI", function()
         local phys  = npc:GetPhysicsObject()
         if not IsValid(phys) then continue end
 
-        local enemy = FindNearest6DOFPlayer(myPos, 3500)
-        if not IsValid(enemy) then
-            phys:SetVelocity(phys:GetVelocity() * 0.85)
-            continue
-        end
-
-        local enemyPos = enemy:GetPos()
+        local enemy,enemyPos=D6_EnemyAI.ObserveFlight(npc,phys,3500,135)
+        if not IsValid(enemy) then continue end
         local groundZ  = npc.D6_GroundZ or myPos.z
         local hoverZ   = groundZ + 90  -- зависает чуть выше точки спавна
 
@@ -345,8 +321,9 @@ hook.Add("Think", "D6Frags2_AAAI", function()
         local wantAng    = dirToEnemy:Angle()
         npc:SetAngles(LerpAngle(FrameTime() * 4, npc:GetAngles(), wantAng))
 
-        -- Зенитный залп (только если игрок ВЫШЕ нас — нас это зенитка, не наземное)
-        if CurTime() > (npc.D6_NextSalvo or 0) and enemyPos.z > myPos.z - 100 then
+        -- The anti-air battery can depress moderately but cannot shoot below its own position.
+        if CurTime()>(npc.D6_NextSalvo or 0) and enemyPos.z>myPos.z-math.max(100,horizDist*.47)
+            and D6_EnemyAI.CanSee(npc,enemy) then
             npc.D6_NextSalvo = CurTime() + REAA_FIRE_CD
 
             npc:EmitSound("weapons/rpg/rocketfire1.wav", 90, 80)
@@ -355,10 +332,10 @@ hook.Add("Think", "D6Frags2_AAAI", function()
             for i = 1, REAA_SALVO do
                 local delay = .38 + (i - 1) * 0.1
                 timer.Simple(delay, function()
-                    if not IsValid(npc) then return end
-
-                    if not IsValid(enemy) or not enemy:Alive() then return end
+                    if not IsValid(npc) or npc:Health()<=0 then return end
+                    if i==1 then npc:StopSound("ambient/energy/zap_loop1.wav") end
                     local firePos=D6_Drones.Muzzle(npc,1+i%2)
+                    if not D6_EnemyAI.CanSee(npc,enemy,firePos) then return end
                     local baseAng=(enemy:WorldSpaceCenter()-firePos):Angle()
                     local fan=(i-1)/math.max(1,REAA_SALVO-1)-.5
                     baseAng.p=baseAng.p+fan*REAA_SPREAD*2
@@ -442,13 +419,8 @@ hook.Add("Think", "D6Frags2_RocketStriderAI", function()
         local phys  = npc:GetPhysicsObject()
         if not IsValid(phys) then continue end
 
-        local enemy = FindNearest6DOFPlayer(myPos, 5000)
-        if not IsValid(enemy) then
-            phys:SetVelocity(phys:GetVelocity() * 0.9)
-            continue
-        end
-
-        local enemyPos   = enemy:GetPos()
+        local enemy,enemyPos=D6_EnemyAI.ObserveFlight(npc,phys,5000,175)
+        if not IsValid(enemy) then continue end
         local dist       = myPos:Distance(enemyPos)
         local dirToEnemy = (enemyPos - myPos):GetNormalized()
 
@@ -479,8 +451,10 @@ hook.Add("Think", "D6Frags2_RocketStriderAI", function()
             local side = npc.D6_GatlSide
             npc.D6_GatlSide = -side
             local muzzle = myPos + npc:GetRight()*side*26 + npc:GetForward()*32
-            local heading = (enemy:WorldSpaceCenter() - muzzle):GetNormalized()
-            D6_Patterns.Launch(npc, muzzle, heading, "energy", 920, RS_GATL_DMG)
+            if D6_EnemyAI.CanSee(npc,enemy,muzzle) then
+                local heading=(enemy:WorldSpaceCenter()-muzzle):GetNormalized()
+                D6_Patterns.Launch(npc,muzzle,heading,"energy",920,RS_GATL_DMG)
+            end
         end
         if now >= npc.D6_NextRocket then
             D6_Patterns.RocketStrider(npc, enemy, dist)
@@ -557,13 +531,8 @@ hook.Add("Think", "D6Frags2_PlasmaStriderAI", function()
         local phys  = npc:GetPhysicsObject()
         if not IsValid(phys) then continue end
 
-        local enemy = FindNearest6DOFPlayer(myPos, 5000)
-        if not IsValid(enemy) then
-            phys:SetVelocity(phys:GetVelocity() * 0.9)
-            continue
-        end
-
-        local enemyPos   = enemy:GetPos()
+        local enemy,enemyPos=D6_EnemyAI.ObserveFlight(npc,phys,5000,175)
+        if not IsValid(enemy) then continue end
         local dist       = myPos:Distance(enemyPos)
         local dirToEnemy = (enemyPos - myPos):GetNormalized()
 
@@ -599,8 +568,7 @@ hook.Add("Think", "D6Frags2_PlasmaStriderAI", function()
         if CurTime() > (npc.D6_NextPlasma or 0) then
             npc.D6_NextPlasma = CurTime() + PS_FIRE_CD
 
-            local tr = util.TraceLine({ start = myPos, endpos = enemyPos, filter = npc })
-            if tr.Entity == enemy or dist < PS_RANGE_MIN + 100 then
+            if D6_EnemyAI.CanSee(npc,enemy) then
 
                 npc:EmitSound("weapons/ar2/fire1.wav", 95, 52)
                 D6_Patterns.Warn(npc,enemy:WorldSpaceCenter(),.63)
@@ -608,9 +576,8 @@ hook.Add("Think", "D6Frags2_PlasmaStriderAI", function()
                 for i = 1, PS_BURST do
                     local delay = .63 + (i - 1) * PS_BURST_INT
                     timer.Simple(delay, function()
-                        if not IsValid(npc) then return end
-
-                        if not IsValid(enemy) or not enemy:Alive() then return end
+                        if not IsValid(npc) or npc:Health()<=0 then return end
+                        if i==1 then npc:StopSound("ambient/energy/zap_loop1.wav") end
                         D6_Patterns.AimVolley(npc,enemy,1,"energy",PS_BALL_SPD,42,"shot_ion",(i-2)*.074)
                     end)
                 end
@@ -664,15 +631,16 @@ hook.Add("Think", "D6Frags2_Wave2MissilesThink", function()
         local mph = missile:GetPhysicsObject()
         if not IsValid(mph) then continue end
 
-        local tgt = data.target
-        if not IsValid(tgt) or not tgt:Alive() then
-            tgt = FindNearest6DOFPlayer(missile:GetPos(), 3000)
+        local missPos=missile:GetPos()
+        local owner=IsValid(data.owner) and data.owner or missile:GetOwner()
+        local tgt=data.target
+        if not D6_EnemyAI.CanSee(owner,tgt,missPos) then
+            tgt=D6_EnemyAI.FindVisiblePlayer(owner,missPos,3000)
             data.target = tgt
         end
         if not IsValid(tgt) then continue end
 
-        local missPos  = missile:GetPos()
-        local tgtPos   = tgt:GetPos() + Vector(0, 0, 25)
+        local tgtPos   = tgt:WorldSpaceCenter()
         local dist     = missPos:Distance(tgtPos)
         local tgtVel   = tgt.D6_Vel or tgt:GetVelocity()
         local tof      = dist / (data.speed or REH_MISSILE_SPD)

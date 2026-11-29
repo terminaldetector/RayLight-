@@ -3,33 +3,21 @@ D6_Art = {}
 local A, G = D6_Art, D6_ArtGeometry
 local arsenal = D6_Arsenal
 local meshCache = {}
-local finishes = {}
-for _, finish in pairs(G.finishes) do
-    if not finishes[finish] then
-        finishes[finish] = CreateMaterial("drmd_model_finish_" .. finish, "UnlitGeneric", {
-            ["$basetexture"] = "drmd/drmd_finish_" .. finish, ["$vertexcolor"] = "1", ["$nocull"] = "1",
-        })
-    end
-end
-local plain = CreateMaterial("drmd_model_plain", "UnlitGeneric",
-    {["$basetexture"] = "vgui/white", ["$vertexcolor"] = "1", ["$nocull"] = "1"})
+local surfaces = {}
 local signal = CreateMaterial("drmd_model_signal", "UnlitGeneric",
     {["$basetexture"] = "vgui/white", ["$nocull"] = "1"})
 local glow = Material("sprites/light_glow02_add")
 local trail = Material("sprites/laserbeam")
 local neutral = Color(194, 208, 206)
 local localSignals = {lamp = 1.0, siege_eye = 0.91}
+local lightingSides = {
+    {BOX_FRONT, Vector(1, 0, 0), 0.82}, {BOX_BACK, Vector(-1, 0, 0), 0.46},
+    {BOX_LEFT, Vector(0, 1, 0), 0.58}, {BOX_RIGHT, Vector(0, -1, 0), 0.73},
+    {BOX_TOP, Vector(0, 0, 1), 0.92}, {BOX_BOTTOM, Vector(0, 0, -1), 0.40},
+}
 
 local skins = D6_Drones.Types
 A.Skins = skins
-
-local shotInk = {
-    kinetic = Color(249, 203, 133), energy = Color(84, 220, 224),
-    explosive = Color(255, 141, 74), exotic = Color(191, 158, 252),
-    shot_kinetic = Color(249, 203, 133), shot_energy = Color(84, 220, 224),
-    shot_rocket = Color(255, 141, 74), shot_exotic = Color(191, 158, 252),
-    mine = Color(166, 235, 164),
-}
 
 local function compile(name)
     local model = G.models[name]
@@ -38,23 +26,23 @@ local function compile(name)
     local rig = D6_Drones.Rigs[name]
     for material, part in pairs(model.parts) do
         local groups = {}
-        local rgb = G.palette[material]
+        local emissive = material == "emit" or material == "hot" or localSignals[material]
+        local surface = surfaces[material] or (emissive and signal or Material("models/drmd/" .. material))
+        surfaces[material] = surface
         for _, face in ipairs(part) do
             local bank = rig and rig.sections[face[5]] or "body"
             local triangles = groups[bank] or {}
             groups[bank] = triangles
             local n = face[4]
-            local shade = math.Clamp(0.81 + n[3]*0.17 + n[1]*0.08 - n[2]*0.07, 0.53, 1)
-            local col = Color(rgb[1]*shade, rgb[2]*shade, rgb[3]*shade)
             local normal = Vector(n[1], n[2], n[3])
             for j = 1, 3 do
                 local p = face[j]
                 local u, v = G.UV(p, n)
-                triangles[#triangles + 1] = {pos = Vector(p[1],p[2],p[3]), normal = normal, u = u, v = v, color = col}
+                triangles[#triangles + 1] = {pos = Vector(p[1],p[2],p[3]), normal = normal, u = u, v = v}
             end
         end
         for bank, triangles in pairs(groups) do
-            local object = Mesh()
+            local object = Mesh(surface)
             object:BuildFromTriangles(triangles)
             cache[bank] = cache[bank] or {}
             cache[bank][material] = object
@@ -64,24 +52,43 @@ local function compile(name)
     return cache
 end
 
+local function lightComponent(value)
+    return math.Clamp(0.08 + value * 0.92, 0.08, 1.0)
+end
+
+local function lightHull(position, lit)
+    -- IMesh inherits the previous studio model's lights unless we supply its lightbox.
+    render.SetLocalModelLights()
+    for _, side in ipairs(lightingSides) do
+        local box, normal, studio = side[1], side[2], side[3]
+        if lit then
+            local light = render.ComputeLighting(position, normal)
+            render.SetModelLighting(box, lightComponent(light.x), lightComponent(light.y), lightComponent(light.z))
+        else
+            render.SetModelLighting(box, studio, studio, studio)
+        end
+    end
+end
+
 local transform = Matrix()
-local function drawBatch(model, position, angles, scale, brightness, ink, power)
+local function drawBatch(model, position, angles, scale, ink, power)
     transform:Identity()
     transform:SetTranslation(position)
     transform:SetAngles(angles)
     transform:Scale(Vector(scale, scale, scale))
     cam.PushModelMatrix(transform)
-    render.SetColorModulation(brightness, brightness, brightness)
+    render.SetColorModulation(1, 1, 1)
     for material, part in pairs(model) do
         if material ~= "emit" and material ~= "hot" and not localSignals[material] then
-            render.SetMaterial(finishes[G.finishes[material]] or plain)
+            render.SetMaterial(surfaces[material])
             part:Draw()
         end
     end
     if model.hot then
-        local heat=0.50+power*.34
-        render.SetMaterial(plain)
-        render.SetColorModulation(heat,heat,heat)
+        local heat = (0.50 + power * 0.34) / 255
+        local color = G.palette.hot
+        render.SetMaterial(signal)
+        render.SetColorModulation(color[1]*heat, color[2]*heat, color[3]*heat)
         model.hot:Draw()
     end
     if model.emit then
@@ -98,7 +105,6 @@ local function drawBatch(model, position, angles, scale, brightness, ink, power)
             model[material]:Draw()
         end
     end
-    render.SetColorModulation(1, 1, 1)
     cam.PopModelMatrix()
 end
 
@@ -106,8 +112,8 @@ function A.Draw(name, position, angles, scale, ink, power, lit, ent)
     local model = meshCache[name] or compile(name)
     if not model then return false end
     ink, power = ink or neutral, power or 1
-    local light = lit and render.GetLightColor(position) or nil
-    local brightness = light and math.Clamp(0.55 + light:Length()*0.45, 0.56, 1.25) or 1.06
+    local red, green, blue = render.GetColorModulation()
+    lightHull(position, lit)
     local now = CurTime()
     for bank,batch in pairs(model) do
         local lighting,source,rotation=ink,position,angles
@@ -119,8 +125,10 @@ function A.Draw(name, position, angles, scale, ink, power, lit, ent)
                 if now-started<1.38 then lighting=Color(Lerp(charge,113,255),Lerp(charge,203,79),Lerp(charge,248,51)) end
             end
         end
-        drawBatch(batch,source,rotation,scale,brightness,lighting,power)
+        drawBatch(batch,source,rotation,scale,lighting,power)
     end
+    render.ResetModelLighting(1, 1, 1)
+    render.SetColorModulation(red, green, blue)
     return true
 end
 
@@ -129,19 +137,18 @@ local function flash(pos, ink, size, alpha)
     render.DrawSprite(pos, size, size, Color(ink.r, ink.g, ink.b, alpha))
 end
 
-local function projectileColor(tag)
-    local spec = arsenal.Ordnance[tag]
-    return spec and spec.color or shotInk[tag] or neutral
-end
-
 function A.DrawProjectile(ent)
     local tag = ent:GetNWString("D6_ProjectileArt", "")
     local spec = arsenal.Ordnance[tag]
     local mesh = spec and spec.mesh or tag
     if not G.models[mesh] then return end
     local pos, ang = ent:GetPos(), ent:GetAngles()
-    local col = projectileColor(tag)
-    if not spec or ent:GetNW2Bool("D6_ProjectileTint") then
+    local fixed = spec and spec.radius
+    local fx = D6_ShotFX
+    local presentation = ent:GetNW2String("D6_ShotFX", "")
+    local profile = fx and fx.Profile(presentation ~= "" and presentation or tag)
+    local col = fixed and spec.color or (profile and profile.color) or (spec and spec.color) or neutral
+    if not fixed and (not profile and not spec or ent:GetNW2Bool("D6_ProjectileTint")) then
         local rgb = ent:GetColor()
         if rgb.r + rgb.g + rgb.b < 760 then col = rgb end
     end
@@ -157,9 +164,10 @@ function A.DrawProjectile(ent)
         roll:RotateAroundAxis(ang:Forward(),(CurTime()*310)%360)
         ang = roll
     end
-    A.Draw(mesh,pos,ang,scale,col,power,spec and spec.radius ~= nil)
-    if (spec and not spec.radius) or tag == "shot_energy" or tag == "shot_exotic" or phase then
-        flash(pos,col,(phase and 13 or 15)*scale,(phase and 119 or 105)*power)
+    A.Draw(mesh,pos,ang,scale,col,power,true)
+    if fx then
+        if fixed then fx.DrawOrdnance(ent,spec,pos,ang,col,power)
+        else fx.DrawFlight(ent,pos,ang,profile,col,scale) end
     end
     return true
 end
@@ -191,6 +199,16 @@ local function drawAssigned(ent, flags)
     local skin = skins[variant]
     local pos, ang = ent:GetPos(), ent:GetAngles()
     if skin then
+        local death = D6_ActorDestruction
+        local progress = death and death.Progress(ent)
+        if progress then
+            local blend = render.GetBlend()
+            render.SetBlend(blend * death.Opacity(progress))
+            A.DrawDrone(variant,pos,ang,0.55*(1-progress)^2,false,nil,ent)
+            render.SetBlend(blend)
+            death.DrawEffects(ent, progress)
+            return
+        end
         local charge = math.max(0, ent:GetNWFloat("D6_ThreatAt", 0) - CurTime())
         local power = charge > 0 and (0.72 + math.abs(math.sin(CurTime()*23))*0.38) or 0.70
         if variant == "grav" then power = power + ent:GetNW2Int("D6_GravityLoad",0)*0.04 end
@@ -207,7 +225,7 @@ end
 local function discover(ent)
     if proxies[ent] ~= nil or not IsValid(ent) then return end
     local class = ent:GetClass()
-    if class == "d6_projectile" or class == "d6_ordnance" or class == "d6_exhibit" then return end
+    if class == "d6_projectile" or class == "d6_hopper_round" or class == "d6_ordnance" or class == "d6_exhibit" then return end
     local variant = ent:GetNW2String("D6_ArtVariant", "")
     local projectile = ent:GetNWString("D6_ProjectileArt", "")
     local skin = skins[variant]
@@ -343,7 +361,7 @@ end)
 
 local selected, drawnAt
 hook.Add("PostDrawTranslucentRenderables", "D6_ArtViewMount", function(depth, sky)
-    if depth or sky or D6_RearViewPass then return end
+    if depth or sky or (D6_Gates and D6_Gates.Rendering) or D6_RearViewPass then return end
     local ply = LocalPlayer()
     if not IsValid(ply) or not ply:Alive() or ply:ShouldDrawLocalPlayer() or ply:InVehicle()
     or GetViewEntity() ~= ply then return end
@@ -381,28 +399,6 @@ hook.Add("PostDrawTranslucentRenderables", "D6_ArtViewMount", function(depth, sk
     render.DepthRange(0, 0.08)
     drawMount(item, weapon, pos, ang, 0.88, false, true)
     render.DepthRange(0, 1)
-end)
-
-net.Receive("D6_ImpactFX", function()
-    local pos, normal, kind = net.ReadVector(), net.ReadNormal(), net.ReadString()
-    if EyePos():DistToSqr(pos) > 2400^2 then return end
-    local color = projectileColor(kind)
-    local emitter = ParticleEmitter(pos)
-    if not emitter then return end
-    for i = 1, kind == "kinetic" and 3 or 6 do
-        local particle = emitter:Add("sprites/light_glow02_add", pos + normal*2)
-        if particle then
-            particle:SetVelocity(normal*math.Rand(55, 120) + VectorRand()*95)
-            particle:SetDieTime(math.Rand(0.10, 0.28))
-            particle:SetStartSize(math.Rand(2, 4))
-            particle:SetEndSize(0)
-            particle:SetStartAlpha(210)
-            particle:SetEndAlpha(0)
-            particle:SetColor(color.r, color.g, color.b)
-            particle:SetGravity(Vector(0, 0, -110))
-        end
-    end
-    emitter:Finish()
 end)
 
 local motion = {}
@@ -692,30 +688,4 @@ hook.Add("PostDrawTranslucentRenderables", "D6_FlightFields", function(depth, sk
         if captured < 0.36 then flash(center, skins.grav.color, 29+captured*66, 155*(1-captured/0.36)) end
     end
     for ply, shot in pairs(hyper) do drawHyper(ply, shot, now) end
-end)
-
-local shots = {}
-net.Receive("D6_MuzzleFX", function()
-    local from, aim, tag = net.ReadVector(), net.ReadNormal(), net.ReadString()
-    if EyePos():DistToSqr(from) > 2400^2 then return end
-    if #shots >= 96 then table.remove(shots,1) end
-    shots[#shots+1] = {pos=from,axis=aim,ink=projectileColor(tag),born=CurTime(),
-        heavy=tag=="shot_homing" or tag=="shot_mega" or tag=="shot_ion"}
-end)
-
-hook.Add("PostDrawTranslucentRenderables", "D6_MuzzleGeometry", function(depth, sky)
-    if depth or sky then return end
-    local now = CurTime()
-    for i=#shots,1,-1 do
-        local item=shots[i]
-        local fraction=(now-item.born)/0.14
-        if fraction >= 1 then table.remove(shots,i); continue end
-        local live=1-fraction
-        local length=item.heavy and 43 or 29
-        local size=item.heavy and 7.5 or 3.55
-        render.SetMaterial(trail)
-        render.DrawBeam(item.pos,item.pos+item.axis*length*live,size*live,0,1,tone(item.ink,212*live))
-        flash(item.pos,item.ink,size*3.2*live,183*live)
-        if item.heavy then contactRing(item.pos+item.axis*(6+fraction*15),item.axis,6+fraction*8,tone(item.ink,134*live)) end
-    end
 end)

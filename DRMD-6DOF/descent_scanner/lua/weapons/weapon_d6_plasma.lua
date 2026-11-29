@@ -60,8 +60,7 @@ function SWEP:Holster() return true end
 
 local function OnHit(owner, b, hitEnt, hitPos, hitNormal)
     local center = b:GetPos()
-    local ef = EffectData(); ef:SetOrigin(center); ef:SetScale(3); ef:SetMagnitude(BOLT_DMG)
-    util.Effect("cball_explode", ef)
+    if hitEnt == nil then D6_Wep.ImpactFX(center,hitNormal,"shot_arcpulse") end
     b:EmitSound("weapons/physcannon/energy_sing_explosion2.wav", 80, 120)
     -- Экзотика → канал energy (DMG_SHOCK+EBEAM), splash AoE
     D6_Wep.SplashDamage(owner, b, center, BOLT_DMG, SPLASH_DMG, SPLASH_RAD,
@@ -106,8 +105,6 @@ function SWEP:PrimaryAttack()
                 OnHit(owner, b, hitEnt, hitPos, hitNormal)
             end,
         })
-        local mf = EffectData(); mf:SetOrigin(src); mf:SetNormal(dir); mf:SetScale(2)
-        util.Effect("cball_explode", mf)
     end
 
     owner:EmitSound("npc/strider/fire.wav", 85, 110)

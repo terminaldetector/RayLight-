@@ -64,6 +64,8 @@ hook.Add("PopulateToolMenu", "D6_QMenu", function()
         CmdButton(panel, "Roguelike · завершить забег", "d6_rogue_stop")
         panel:Help("Режим дрона")
         CmdButton(panel, "Включить / выключить 6DOF", "6dof_toggle")
+        CmdButton(panel, "Сцепление с поверхностью", "d6_surface_toggle")
+        panel:ControlHelp("В области Wall Walk наведитесь на близкую опору. WASD ведёт вдоль неё, пробел возвращает в полёт.")
         panel:ControlHelp("Выбор секции — 1–4 или колесо мыши. Сброс мины — C.")
 
         CmdButton(panel, "Flight Assist (стабилизация / Ньютон)", "6dof_flightassist")

@@ -52,7 +52,7 @@ local function refreshFaction(ent, state, now)
     state.pilot, state.allied, state.nextSeek, state.fireUntil = pilot, allied, 0, 0
     for index, mount in ipairs(state.mounts) do
         stopCycle(ent, mount)
-        mount.target = nil
+        mount.target,mount.lastTarget,mount.lastPoint,mount.lastSeen,mount.viaGate=nil,nil,nil,nil,nil
         mount.ready = now + (index - 1) * 0.19
     end
     local disposition = allied and D_LI or D_HT
@@ -125,8 +125,16 @@ function C.OnTakeDamage(ent, info)
         if IsValid(pilot) and D6_SpiderMode then D6_SpiderMode.Exit(pilot, true) end
         ent:SetSpiderPilot(NULL)
         ent:SetSolid(SOLID_NONE)
-        if ent.PlaySpiderAnimation then ent:PlaySpiderAnimation("destroy") end
-        local delay = clipDuration(ent, "destroy")
+        local state = ent.D6SpiderCombat
+        if state then
+            for _, mount in ipairs(state.mounts) do
+                if mount.yawBone then ent:ManipulateBoneAngles(mount.yawBone, angle_zero) end
+                if mount.pitchBone then ent:ManipulateBoneAngles(mount.pitchBone, angle_zero) end
+            end
+        end
+        local delay = ent:PlaySpiderAnimation("destroy", true)
+        delay = delay > 0 and delay or 0.80
+        D6_ActorDestruction.Begin(ent, CurTime(), delay)
         hook.Run("OnNPCKilled", ent, attacker, info:GetInflictor())
         if IsValid(ent) then
             timer.Simple(delay, function()
@@ -171,36 +179,113 @@ local function clearTrace(ent, from, to, target, radius)
     return not trace.StartSolid and not trace.AllSolid and (not trace.Hit or trace.Entity == target)
 end
 
+local function attackPoint(ent,from,target,range)
+    if not hostile(ent,target) then return end
+    local center=target:WorldSpaceCenter()
+    local distance=from:DistToSqr(center)
+    if distance<range^2 and clearTrace(ent,from,center,target) then return center,distance,false end
+    if not D6_Gates or not D6_Gates.VisibleAim then return end
+    local entry,pathLength=D6_Gates.VisibleAim(from,center,{ent,target})
+    if entry and pathLength<=range then return entry,pathLength^2,true end
+end
+
 local function chooseTargets(ent, state, now)
     if now < state.nextSeek then return end
     state.nextSeek = now + 0.15
-    local candidates = {}
+    local candidates,listed={},{}
     for _, target in ipairs(ents.FindInSphere(ent:GetPos(), state.profile.range)) do
-        if hostile(ent, target) then candidates[#candidates + 1] = target end
+        if hostile(ent,target) then candidates[#candidates+1]=target; listed[target]=true end
+    end
+    -- The paired exit may be farther away than the direct Euclidean scan.
+    if D6_Gates and D6_Gates.Active and next(D6_Gates.Active) then
+        for _,ply in ipairs(player.GetAll()) do
+            local body=D6_EnemyAI.PlayerBody(ply)
+            if not listed[body] and hostile(ent,body) then candidates[#candidates+1]=body end
+        end
     end
     local used = {}
     local limit = state.profile.range ^ 2
     for _, mount in ipairs(state.mounts) do
-        if (mount.fireAt or mount.remaining > 0) and hostile(ent, mount.target) then
-            used[mount.target] = true
+        if mount.fireAt or mount.remaining > 0 then
+            local socket=C.Muzzle(ent,mount.spec.socket)
+            local origin=socket and socket.Pos or ent:GetPos()
+            local target=mount.target
+            local point,_,viaGate=attackPoint(ent,origin,target,state.profile.range)
+            if point and viaGate==mount.viaGate then
+                mount.lastTarget,mount.lastPoint,mount.lastSeen=target,point,now
+                used[target]=true
+            else
+                stopCycle(ent,mount)
+                mount.target=nil
+            end
         end
     end
     for _, mount in ipairs(state.mounts) do
         if (mount.fireAt or mount.remaining > 0) and hostile(ent, mount.target) then continue end
         local socket = C.Muzzle(ent, mount.spec.socket)
         local origin = socket and socket.Pos or ent:GetPos()
-        local best, score = nil, math.huge
+        local best,seen,bestGate,score=nil,nil,nil,math.huge
         for _, target in ipairs(candidates) do
-            local point = target:WorldSpaceCenter()
-            local distance = origin:DistToSqr(point)
-            local value = distance + (used[target] and limit or 0)
-            if distance < limit and value < score and clearTrace(ent, origin, point, target) then
-                best, score = target, value
+            local point,distance,viaGate=attackPoint(ent,origin,target,state.profile.range)
+            if point then
+                local value=distance+(used[target] and limit or 0)
+                if value<score then best,seen,bestGate,score=target,point,viaGate,value end
             end
         end
         mount.target = best
-        if best then used[best] = true end
+        if best then
+            mount.lastTarget,mount.lastPoint,mount.lastSeen,mount.viaGate=best,seen,now,bestGate
+            used[best]=true
+        end
     end
+end
+
+local function spiderTactics(ent,state,now)
+    local tracked, remembered
+    for _,mount in ipairs(state.mounts) do
+        if hostile(ent,mount.target) then tracked=mount; break end
+        if hostile(ent,mount.lastTarget) and now-(mount.lastSeen or 0)<=1.55
+            and (not remembered or mount.lastSeen>remembered.lastSeen) then remembered=mount end
+    end
+    local record=tracked or remembered
+    if not record then ent:SetDesiredMotion(vector_origin,0); return end
+    local origin=ent:GetPos()
+    local delta=record.lastPoint-origin
+    if delta:LengthSqr()>1 then ent:SetAimDirection(delta:GetNormalized()) end
+    local profile=state.profile
+    local compact=profile==profiles[1]
+    if tracked then
+        local advance=not tracked.viaGate and delta:LengthSqr()>profile.approach^2
+        local path=advance and D6_NavSurfaceWaypoint and D6_NavSurfaceWaypoint(ent,record.lastPoint)
+        ent:SetDesiredMotion(path or (advance and delta:GetNormalized() or vector_origin),compact and .9 or .48)
+        return
+    end
+
+    -- Reconnaissance uses only the recorded position. The heavier turret
+    -- takes a short sidestep after a pause; the compact searches farther.
+    local normal=ent:GetSurfaceNormal()
+    local along=delta-normal*delta:Dot(normal)
+    if along:LengthSqr()<72^2 or (not compact and now-record.lastSeen<.35) then
+        ent:SetDesiredMotion(vector_origin,0)
+        return
+    end
+    local path=D6_NavSurfaceWaypoint and D6_NavSurfaceWaypoint(ent,record.lastPoint)
+    if path then ent:SetDesiredMotion(path,compact and .64 or .48); return end
+    local forward=along:GetNormalized()
+    local side=forward:Cross(normal)*(ent:EntIndex()%2==0 and 1 or -1)
+    local radius=ent:GetSpiderRig().radius*.65
+    local function lane(direction)
+        return clearTrace(ent,origin,origin+direction*115,nil,radius)
+    end
+    local direction=compact and forward or (side+forward*.24):GetNormalized()
+    if not lane(direction) then
+        direction=(side+forward*.24):GetNormalized()
+        if not lane(direction) then
+            direction=(-side+forward*.24):GetNormalized()
+            if not lane(direction) then direction=vector_origin end
+        end
+    end
+    ent:SetDesiredMotion(direction,compact and .64 or .48)
 end
 
 local function launch(ent, mount, profile, socket, direction, pilot, now)
@@ -236,10 +321,15 @@ local function stepMount(ent, mount, profile, point, target, requested, pilot, n
     end
     if now < mount.ready or (mount.fireAt and now < mount.fireAt) then return end
     local socket = C.Muzzle(ent, mount.spec.socket)
+    if target and socket then
+        local current,_,viaGate=attackPoint(ent,socket.Pos,target,profile.range)
+        if not current or viaGate~=mount.viaGate then stopCycle(ent,mount); return end
+        if viaGate then point=current
+        elseif not clearTrace(ent,socket.Pos,point,target) then stopCycle(ent,mount); return end
+    end
     local direction = socket and (point - socket.Pos):GetNormalized()
     if not socket or direction:Dot(socket.Ang:Forward()) < 0.985
-        or not clearTrace(ent, ent:GetPos(), socket.Pos + direction * 5, nil, 3)
-        or (target and (socket.Pos:DistToSqr(point) > profile.range ^ 2 or not clearTrace(ent, socket.Pos, point, target))) then
+        or not clearTrace(ent, ent:GetPos(), socket.Pos + direction * 5, nil, 3) then
         -- The authored windup briefly sweeps the barrel. Keep tracking through
         -- the cue, and abort if alignment or clearance never settles.
         if not mount.fireAt or now >= mount.fireAt + 0.20 then stopCycle(ent, mount) end
@@ -270,19 +360,13 @@ function C.Think(ent, now, dt)
     local manual = controlled and pilot:Alive() and input and input.pilot == pilot and now - input.updated <= 0.20
     if not state.allied then
         chooseTargets(ent, state, now)
-        local primary
-        for _, mount in ipairs(state.mounts) do
-            if hostile(ent, mount.target) then primary = mount.target; break end
-        end
-        local direction = IsValid(primary) and (primary:WorldSpaceCenter() - ent:GetPos()) or vector_origin
-        if direction:LengthSqr() > 1 then ent:SetAimDirection(direction:GetNormalized()) end
-        local advance = direction:LengthSqr() > profile.approach ^ 2
-        ent:SetDesiredMotion(advance and direction:GetNormalized() or vector_origin, profile == profiles[1] and 0.9 or 0.55)
+        spiderTactics(ent,state,now)
     end
 
     for _, mount in ipairs(state.mounts) do
         local target = not state.allied and hostile(ent, mount.target) and mount.target or nil
-        mount.aimPoint = manual and input.point or (target and target:WorldSpaceCenter())
+        local remembered=not state.allied and hostile(ent,mount.lastTarget) and now-(mount.lastSeen or 0)<=1.55
+        mount.aimPoint=manual and input.point or remembered and mount.lastPoint or nil
         mount.aimTarget = target
         if mount.aimPoint then poseMount(ent, mount, profile, mount.aimPoint, dt) end
         local requested = ent:GetSpiderGrounded() and ((manual and input.fire) or mount.aimTarget ~= nil)

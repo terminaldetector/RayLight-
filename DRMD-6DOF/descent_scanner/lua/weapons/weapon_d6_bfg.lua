@@ -78,7 +78,7 @@ function SWEP:PrimaryAttack()
     local exo = D6_DAMAGE.exotic.dmgType
 
     local sphere = D6_Wep.FireProjectile({
-        art = "shot_ion", muzzleFX = true,
+        art = "shot_ion", fxTag = "player_bfg", muzzleFX = true,
         weapon = self,
         converge = true,
         owner      = owner,
@@ -107,10 +107,7 @@ function SWEP:PrimaryAttack()
             end
             D6_Wep.SplashDamage(owner, b, pos, 0, IMPACT_SPLASH, IMPACT_RAD, exo, 7000, hitEnt)
 
-            local ef = EffectData(); ef:SetOrigin(pos); ef:SetScale(6); ef:SetMagnitude(IMPACT_RAD)
-            util.Effect("HelicopterMegaBomb", ef)
-            local ef2 = EffectData(); ef2:SetOrigin(pos); ef2:SetScale(4)
-            util.Effect("cball_explode", ef2)
+            if hitEnt == nil then D6_Wep.ImpactFX(pos,hitNormal,"player_bfg") end
             sound.Play("ambient/energy/whiteflash.wav", pos, 125, 70)
         end,
     })
@@ -148,8 +145,6 @@ function SWEP:PrimaryAttack()
         end
     end)
 
-    local ef = EffectData(); ef:SetOrigin(src); ef:SetNormal(dir); ef:SetScale(2)
-    util.Effect("MuzzleFlash", ef)
     owner:EmitSound("weapons/physcannon/energy_sing_flyby1.wav", 98, 80)
 end
 

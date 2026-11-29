@@ -52,6 +52,7 @@ function M.Release(ply, channel, carry)
 end
 
 function M.Reset(ply)
+    if D6_Spatial then D6_Spatial.ReleaseSurface(ply, false) end
     M.Release(ply, nil, false)
     if ply.D6DashOn then syncDash(ply, false, vector_origin) end
     ply.D6DashOn, ply.D6DashDir, ply.D6DashEnd, ply.D6DashCD = false, nil, nil, 0
@@ -72,6 +73,7 @@ function M.StartDash(ply, input)
         return
     end
     M.Release(ply)
+    if D6_Spatial then D6_Spatial.ReleaseSurface(ply, false) end
     local aim = D6_Wep.AimAng(ply)
     local dir = aim:Forward()
     if input:LengthSqr() > 0 then
@@ -111,6 +113,7 @@ end
 
 function M.Attach(ply, channel, pull, aim)
     if not flying(ply) or ply.D6DashOn or ply.D6_Adhesion then return end
+    if D6_Spatial and D6_Spatial.SurfaceActive(ply) then return end
     local now = CurTime()
     if now < (ply.D6_AdhesionRetry or 0) then return end
     ply.D6_AdhesionRetry = now + 0.12
@@ -163,7 +166,7 @@ local function advanceField(ply, anchor, dt, ang, center, half)
         return
     end
     -- Stand off by the full projected player hull, including floors and ceilings.
-    local clearance = math.abs(normal.x)*half.x + math.abs(normal.y)*half.y + math.abs(normal.z)*half.z + 15
+    local clearance = D6_Spatial.Clearance(normal, half) + 15
     if anchor.pull then clearance = clearance + 34 end
     local delta = point + normal*clearance - center
     local distance = delta:Length()

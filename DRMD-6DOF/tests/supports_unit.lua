@@ -146,7 +146,7 @@ D6_Actors={IsCombat=function(e) return e:GetClass()=="d6_combat_drone" end}
 D6_Energy={Get=function(ply) return ply.energy end,
     TryConsume=function(ply,_,amount) if ply.energy<amount then return false end;ply.energy=ply.energy-amount;return true end,
     Add=function(ply,amount) ply.energy=math.min(100,ply.energy+amount) end}
-D6_Wep={AimAng=function(ply) return ply.D6Ang end,MuzzleFX=function() end,
+D6_Wep={AimAng=function(ply) return ply.D6Ang end,MuzzleFX=function() end,ImpactFX=function() end,
     FireProjectile=function(config)
         if constructorFails then return end
         shots[#shots+1]=config

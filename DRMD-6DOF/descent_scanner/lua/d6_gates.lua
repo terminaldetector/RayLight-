@@ -1,6 +1,24 @@
 D6_Gates = {width = 48, height = 58, lifetime = 75, cost = 18}
 local G = D6_Gates
 local pi = math.pi
+G.Active = {}
+for _, gate in ipairs(ents.FindByClass("d6_phase_gate")) do G.Active[gate] = true end
+local function reach(extents, axis)
+    return math.abs(axis.x)*extents.x + math.abs(axis.y)*extents.y + math.abs(axis.z)*extents.z
+end
+
+local function fits(gate, u, v, hull)
+    local right, up = gate:GetRight(), gate:GetUp()
+    for x = -1, 1, 2 do
+        for y = -1, 1, 2 do
+            for z = -1, 1, 2 do
+                local corner = Vector(x*hull.x, y*hull.y, z*hull.z)
+                if ((u + corner:Dot(right)) / G.width)^2 + ((v + corner:Dot(up)) / G.height)^2 > 1 then return false end
+            end
+        end
+    end
+    return true
+end
 
 function G.Intersection(from, to, origin, angles, clearance, padding)
     local normal = angles:Forward()
@@ -11,6 +29,7 @@ function G.Intersection(from, to, origin, angles, clearance, padding)
     local hit = LerpVector(fraction, from, to) - origin
     local u = hit:Dot(angles:Right())
     local v = hit:Dot(angles:Up())
+    if padding >= G.width or padding >= G.height then return end
     if (u / (G.width - padding))^2 + (v / (G.height - padding))^2 > 1 then return end
     return fraction, u, v
 end
@@ -21,7 +40,122 @@ function G.Rotate(direction, entry, exit)
         + exit:Up() * direction:Dot(entry:Up())
 end
 
-if CLIENT then return end
+function G.MapPoint(pos, entry, exit)
+    return exit:GetPos() + G.Rotate(pos - entry:GetPos(), entry:GetAngles(), exit:GetAngles())
+end
+
+function G.RotateAngles(angle, entryAngles, exitAngles)
+    return G.Rotate(angle:Forward(), entryAngles, exitAngles):AngleEx(G.Rotate(angle:Up(), entryAngles, exitAngles))
+end
+
+function G.MapAngles(angle, entry, exit)
+    return G.RotateAngles(angle, entry:GetAngles(), exit:GetAngles())
+end
+
+local function findCrossing(from, to, hull, maxFraction, ignored, skin)
+    local best, linked, uHit, vHit
+    for entry in pairs(G.Active) do
+        if not IsValid(entry) or entry == ignored or (CLIENT and entry:IsDormant()) then continue end
+        local exit = entry:GetLinkedGate()
+        if not IsValid(exit) or (CLIENT and exit:IsDormant()) then continue end
+        local normal = entry:GetForward()
+        local clearance = reach(hull, normal) + (skin or 3)
+        local t, u, v = G.Intersection(from, to, entry:GetPos(), entry:GetAngles(), clearance, 0)
+        if t and t <= maxFraction and fits(entry,u,v,hull) and fits(exit,-u,v,hull) then
+            if t < maxFraction or (best and entry:EntIndex() < best:EntIndex()) or (not best and maxFraction == 1) then
+                best, linked, uHit, vHit, maxFraction = entry, exit, u, v, t
+            end
+        end
+    end
+    return best, linked, uHit, vHit, maxFraction
+end
+
+local function exitPoint(exit, u, v, hull, skin)
+    local normal = exit:GetForward()
+    return exit:GetPos() + normal*(reach(hull,normal) + (skin or 7)) - exit:GetRight()*u + exit:GetUp()*v
+end
+
+local function blocked(point, hull, filter, mask)
+    if not util.IsInWorld(point) then return true end
+    local tr = util.TraceHull({start=point,endpos=point,mins=-hull,maxs=hull,filter=filter,mask=mask})
+    return tr.StartSolid or tr.AllSolid or tr.Hit
+end
+
+function G.FinishPlayerMove(ply, move, dt, velocity)
+    if dt > 0 then
+        local mins, maxs = D6_Spatial.PlayerHull(ply)
+        local from = move:GetOrigin()
+        local trace = util.TraceHull({start=from, endpos=from+velocity*dt,
+            mins=mins,maxs=maxs,filter=ply,mask=MASK_PLAYERSOLID})
+        move:SetOrigin(trace.HitPos)
+    end
+    move:SetVelocity(velocity)
+end
+
+function G.MovePlayer(ply, move, cmd, dt, velocity)
+    if not next(G.Active) then return false end
+    local command = cmd:CommandNumber()
+    if SERVER and command > 0 and command == ply.D6_GateCommand then return false end
+    local mins, maxs = D6_Spatial.PlayerHull(ply)
+    local centerOffset, hull = (mins+maxs)*.5, (maxs-mins)*.5
+    local from = move:GetOrigin() + centerOffset
+    velocity = velocity or ply.D6Vel
+    local to = from + velocity*dt
+    local entry, exit, u, v, fraction = findCrossing(from, to, hull, 1)
+    if not entry then return false end
+    local path = util.TraceHull({start=from,endpos=LerpVector(fraction,from,to),
+        mins=-hull,maxs=hull,filter=ply,mask=MASK_PLAYERSOLID})
+    local dest = exitPoint(exit,u,v,hull)
+    if path.Hit or path.StartSolid or blocked(dest,hull,ply,MASK_PLAYERSOLID) then return false end
+    local old, new = entry:GetAngles(), exit:GetAngles()
+    local aim = SERVER and ply.D6AngSynced or cmd:GetViewAngles()
+    local angle = G.RotateAngles(aim, old, new)
+    local fullVelocity = G.Rotate(velocity, old, new)
+    move:SetOrigin(dest - centerOffset)
+    if move.SetAngles then move:SetAngles(angle) end
+    if SERVER then
+        D6_Mobility.Release(ply)
+        if D6_Spatial and D6_Spatial.ReleaseSurface then D6_Spatial.ReleaseSurface(ply,false) end
+        ply.D6Vel = fullVelocity
+        ply.D6ThrustCur = G.Rotate(ply.D6ThrustCur or vector_origin, old, new)
+        if ply.D6DashOn and ply.D6DashDir then ply.D6DashDir = G.Rotate(ply.D6DashDir,old,new) end
+        ply.D6_GateCommand = command
+        cmd:SetViewAngles(angle)
+        G.SetPlayerView(ply, angle, command)
+        D6_Wep.MotionFX(from, dest, 2)
+        exit:EmitSound("ambient/energy/weld2.wav", 65, 107)
+    elseif command > 0 and IsFirstTimePredicted() and G.PlayerViewPredicted then
+        -- Re-simulate position on replay. Only the first pass can change the local camera.
+        G.PlayerViewPredicted(ply, command, angle, old, new)
+    end
+    return true, 1 - fraction, fullVelocity
+end
+
+local flightExits = setmetatable({}, {__mode="k"})
+function G.MoveFlightPlayer(ply, move, cmd, dt, velocity)
+    local crossed, remaining, fullVelocity = G.MovePlayer(ply, move, cmd, dt, velocity)
+    flightExits[ply] = crossed and {duration=dt*remaining, velocity=fullVelocity} or nil
+    return crossed
+end
+
+hook.Add("Move", "D6_GateFlightExit", function(ply, move)
+    local exit = flightExits[ply]
+    if not exit then return end
+    flightExits[ply] = nil
+    G.FinishPlayerMove(ply, move, exit.duration, exit.velocity)
+    return true
+end)
+
+if CLIENT then
+    hook.Add("SetupMove", "D6_GatePredictFlight", function(ply, move, cmd)
+        if ply ~= LocalPlayer() or not ply:GetNWBool("D6On") or not ply:Alive() or ply:InVehicle()
+            or ply:GetMoveType() ~= MOVETYPE_WALK or D6_Spatial.OwnsMove(ply) then return end
+        G.MoveFlightPlayer(ply, move, cmd, engine.TickInterval(), move:GetVelocity())
+    end)
+    include("d6_gate_view.lua")
+    return
+end
+AddCSLuaFile("d6_gate_view.lua")
 util.AddNetworkString("D6_GateView")
 
 local pairsByOwner = {}
@@ -47,6 +181,11 @@ function G.FindSurface(ply)
     if not trace.HitWorld or trace.HitSky then return end
     local normal = trace.HitNormal
     local angles = normal:Angle()
+    if math.abs(normal.z) > .95 then
+        local forward = D6_Wep.AimAng(ply):Forward()
+        local tangent = forward - normal * forward:Dot(normal)
+        if tangent:LengthSqr() > .001 then angles = normal:AngleEx(tangent:GetNormalized()) end
+    end
     for i = 0, 11 do
         local phi = i*pi/6
         local rim = trace.HitPos + angles:Right() * (math.cos(phi)*G.width)
@@ -56,6 +195,10 @@ function G.FindSurface(ply)
         })
         if not sample.HitWorld or sample.HitSky or sample.StartSolid or sample.HitNormal:Dot(normal) < 0.97 then return end
     end
+    local center = trace.HitPos + normal*22
+    local free = util.TraceHull({start=center, endpos=center, mins=Vector(-12,-12,-12),
+        maxs=Vector(12,12,12), filter=ply, mask=MASK_PLAYERSOLID})
+    if free.Hit or free.StartSolid then return end
     return trace.HitPos + normal*1.4, angles
 end
 
@@ -91,78 +234,204 @@ function G.Place(ply, wep, index)
     return true
 end
 
-local function findCrossing(from, to, hull, padding, maxFraction)
-    local entry, exit, foundU, foundV
-    for _, gates in pairs(pairsByOwner) do
-        if IsValid(gates[1]) and IsValid(gates[2]) then
-            for i = 1, 2 do
-                local gate = gates[i]
-                local normal = gate:GetForward()
-                local clearance = math.abs(normal.x)*hull.x + math.abs(normal.y)*hull.y + math.abs(normal.z)*hull.z + 3
-                local fraction, u, v = G.Intersection(from, to, gate:GetPos(), gate:GetAngles(), clearance, padding)
-                if fraction and fraction < maxFraction then
-                    entry, exit, foundU, foundV, maxFraction = gate, gates[3-i], u, v, fraction
-                end
-            end
-        end
+-- Map-owned gates share transfer and visibility with the player's phase weapon.
+function G.CreateAuthoredPair(posA, angA, posB, angB)
+    if posA:DistToSqr(posB) < (2*G.width)^2 then return end
+    local first, second = ents.Create("d6_phase_gate"), ents.Create("d6_phase_gate")
+    if not IsValid(first) or not IsValid(second) then
+        if IsValid(first) then first:Remove() end
+        if IsValid(second) then second:Remove() end
+        return
     end
-    return entry, exit, foundU, foundV, maxFraction
+    for index, gate in ipairs({first, second}) do
+        gate:SetPos(index == 1 and posA or posB)
+        gate:SetAngles(index == 1 and angA or angB)
+        gate:SetPolarity(index)
+        gate:SetAuthored(true)
+        gate:Spawn()
+    end
+    first:SetLinkedGate(second)
+    second:SetLinkedGate(first)
+    return first, second
 end
 
-local function exitPoint(exit, u, v, hull)
-    local norm = exit:GetForward()
-    local clearance = math.abs(norm.x)*hull.x + math.abs(norm.y)*hull.y + math.abs(norm.z)*hull.z + 7
-    return exit:GetPos() + norm*clearance - exit:GetRight()*u + exit:GetUp()*v
-end
-
-function G.MovePlayer(ply, move, cmd, dt)
-    if not next(pairsByOwner) or CurTime() < (ply.D6_GateReady or 0) then return false end
-    local mins, maxs = ply:GetHull()
-    local centerOffset = (mins + maxs)*0.5
-    local hull = (maxs - mins)*0.5
-    local from = move:GetOrigin() + centerOffset
-    local entry, exit, u, v, fraction = findCrossing(from, from + ply.D6Vel*dt, hull, 17, 1)
-    if not entry then return false end
-
-    local reach = util.TraceHull({start = from - centerOffset, endpos = from + ply.D6Vel*(dt*fraction) - centerOffset,
-        mins = mins, maxs = maxs, filter = ply, mask = MASK_PLAYERSOLID})
-    if reach.Hit then return false end
-
-    local dest = exitPoint(exit, u, v, hull) - centerOffset
-    local blocked = util.TraceHull({start = dest, endpos = dest, mins = mins, maxs = maxs,
-        filter = ply, mask = MASK_PLAYERSOLID})
-    if blocked.Hit or not util.IsInWorld(dest) then return false end
-
-    local old, new = entry:GetAngles(), exit:GetAngles()
-    local view = cmd:GetViewAngles()
-    local angle = G.Rotate(view:Forward(), old, new):AngleEx(G.Rotate(view:Up(), old, new))
-    D6_Mobility.Release(ply)
-    ply.D6Vel = G.Rotate(ply.D6Vel, old, new)
-    ply.D6ThrustCur = Vector()
-    if ply.D6DashOn and ply.D6DashDir then ply.D6DashDir = G.Rotate(ply.D6DashDir, old, new) end
+function G.SetPlayerView(ply, angle, command)
     ply.D6AngSynced = angle
-    ply.D6_GateReady = CurTime() + 0.35
-    move:SetOrigin(dest)
-    cmd:SetViewAngles(angle)
     ply:SetEyeAngles(angle)
     ply:SetAngles(angle)
+    ply.D6_GateSequence = ((ply.D6_GateSequence or 0) + 1) % 65536
+    ply.D6_GateViewPending = not ply:IsBot() or nil
     net.Start("D6_GateView")
     net.WriteAngle(angle)
+    net.WriteUInt(ply.D6_GateSequence, 16)
+    net.WriteUInt(command or 0, 32)
     net.Send(ply)
-    D6_Wep.MotionFX(from, dest + centerOffset, 2)
-    exit:EmitSound("ambient/energy/weld2.wav", 65, 107)
-    return true
 end
 
 function G.MoveShot(ent, from, to, radius, velocity, maxFraction)
-    if not next(pairsByOwner) or CurTime() < (ent.D6_GateReady or 0) then return end
-    local hull = Vector(radius, radius, radius)
-    local entry, exit, u, v = findCrossing(from, to, hull, radius, maxFraction)
+    if not next(G.Active) then return end
+    local hull = Vector(radius,radius,radius)
+    local entry, exit, u, v, fraction = findCrossing(from,to,hull,maxFraction)
     if not entry then return end
-    local dest = exitPoint(exit, u, v, hull)
-    local blocked = util.TraceHull({start = dest, endpos = dest, mins = -hull, maxs = hull,
-        filter = ent, mask = MASK_SHOT})
-    if blocked.Hit or not util.IsInWorld(dest) then return end
-    ent.D6_GateReady = CurTime() + 0.2
-    return dest, G.Rotate(velocity, entry:GetAngles(), exit:GetAngles())
+    local dest = exitPoint(exit,u,v,hull)
+    if blocked(dest,hull,ent,MASK_SHOT) then return end
+    return dest, G.Rotate(velocity,entry:GetAngles(),exit:GetAngles()), fraction
 end
+
+-- A portal reveals a target only if the line passes through its ellipse and
+-- BOTH world segments are clear. Map the target back to find the aiming ray.
+function G.VisibleAim(from, target, filter)
+    local aim, shortest
+    for entry in pairs(G.Active) do
+        local exit = entry:GetLinkedGate()
+        if not IsValid(exit) or (target-exit:GetPos()):Dot(exit:GetForward()) <= 0 then continue end
+        local virtual = G.MapPoint(target,exit,entry)
+        local t, u, v = G.Intersection(from,virtual,entry:GetPos(),entry:GetAngles(),0,0)
+        if not t then continue end
+        local hit = LerpVector(t,from,virtual)
+        local beyond = exitPoint(exit,u,v,vector_origin,.25)
+        local length = from:Distance(hit) + beyond:Distance(target)
+        if shortest and length >= shortest then continue end
+        if not util.TraceLine({start=from,endpos=hit,mask=MASK_SHOT,filter=filter}).Hit
+            and not util.TraceLine({start=beyond,endpos=target,mask=MASK_SHOT,filter=filter}).Hit then
+            aim, shortest = hit, length
+        end
+    end
+    return aim, shortest
+end
+
+-- Preserve the energy and total range of a ray and keep its visible pieces
+-- separate, so no beam connects two unrelated points of the map.
+function G.TraceBeam(from, direction, range, filter, intercept)
+    local segments = {}
+    direction = direction:GetNormalized()
+    for hop = 0, 4 do
+        local to = from + direction*range
+        local tr = D6_Wep.CombatTrace({start=from,endpos=to,filter=filter,mask=MASK_SHOT})
+        local entry, exit, u, v, fraction
+        if hop < 4 and not tr.StartSolid then entry, exit, u, v, fraction = findCrossing(from,to,vector_origin,tr.Fraction,nil,0) end
+        local dest = entry and exitPoint(exit,u,v,vector_origin,.25)
+        if dest and blocked(dest,vector_origin,filter,MASK_SHOT) then dest = nil end
+        if intercept and not tr.StartSolid then
+            local hit = intercept(from, to, dest and fraction or tr.Fraction)
+            if hit then
+                segments[#segments+1] = {from,hit.HitPos}
+                return hit, direction, segments, range*(1-hit.Fraction)
+            end
+        end
+        if not dest then
+            segments[#segments+1] = {from,tr.HitPos}
+            return tr, direction, segments, range*(1-tr.Fraction)
+        end
+        segments[#segments+1] = {from,LerpVector(fraction,from,to)}
+        direction = G.Rotate(direction,entry:GetAngles(),exit:GetAngles())
+        from, range = dest, range*(1-fraction)
+    end
+end
+
+hook.Add("SetupPlayerVisibility","D6_GateExitPVS",function(ply, viewEntity)
+    local observer = IsValid(viewEntity) and viewEntity:EyePos() or ply:EyePos()
+    for entry in pairs(G.Active) do
+        local exit = entry:GetLinkedGate()
+        if not IsValid(exit) or entry:GetPos():DistToSqr(observer)>2400^2 or not entry:TestPVS(ply) then continue end
+        if (observer-entry:GetPos()):Dot(entry:GetForward()) <= 0 then continue end
+        AddOriginToPVS(exit:GetPos()+exit:GetForward()*24)
+    end
+end)
+
+-- Only compact registered chassis have a transport envelope. The larger
+-- elites and surface walkers require a clearance policy of their own.
+local flightRadii = {mg=30,laser=30,interceptor=28,support=30,manhack_fast=24}
+local function bodyRadius(ent)
+    local r = (ent:OBBMaxs()-ent:OBBMins()):Length()*.5
+    if ent:GetClass() == "prop_physics" then return r end
+    if ent:GetClass() ~= "d6_combat_drone" or ent.D6_Dead then return end
+    local radius = flightRadii[ent:GetNW2String("D6_ArtVariant","")]
+    if radius then return math.max(r,radius) end
+end
+
+-- A directed edge costs the approach and the flight from the OTHER end.
+-- Both segments must admit this hull. The pass waypoint is retired by the
+-- same VPhysics transfer which moved the actor, never by distance alone.
+function G.FlightRoute(actor, from, goal)
+    if not next(G.Active) then return end
+    local r = bodyRadius(actor)
+    if not r or r >= G.width then return end
+    local hull = Vector(r,r,r)
+    local function clear(a,b)
+        local tr = util.TraceHull({start=a,endpos=b,mins=-hull,maxs=hull,filter=actor,mask=MASK_NPCSOLID})
+        return not tr.Hit and not tr.StartSolid
+    end
+    local best = clear(from,goal) and from:Distance(goal) or math.huge
+    local path
+    for entry in pairs(G.Active) do
+        local exit = entry:GetLinkedGate()
+        if not IsValid(exit) or not fits(entry,0,0,hull) or not fits(exit,0,0,hull) then continue end
+        local near = entry:GetPos()+entry:GetForward()*(reach(hull,entry:GetForward())+10)
+        local far = exitPoint(exit,0,0,hull)
+        local cost = from:Distance(near) + far:Distance(goal) + 16
+        if cost < best and (from-near):Dot(entry:GetForward())>=0 and (goal-far):Dot(exit:GetForward())>=0
+            and clear(from,near) and clear(far,goal) then
+            best = cost
+            path = {{pos=near+entry:GetForward()*45,radius=20},
+                {pos=entry:GetPos()-entry:GetForward()*15,gate=entry,exit=exit},
+                {pos=goal,radius=32}}
+        end
+    end
+    return path
+end
+
+-- VPhysics integrates free props. Inspect the segment it actually travelled
+-- on its last tick and transfer only small, unconstrained single bodies.
+local observedProps = setmetatable({}, {__mode="k"})
+hook.Add("Tick","D6_GateRigidBodies",function()
+    if not next(G.Active) then return end
+    local tick = engine.TickCount()
+    for entry in pairs(G.Active) do
+        if not IsValid(entry:GetLinkedGate()) then continue end
+        for _, ent in ipairs(ents.FindInSphere(entry:GetPos(),256)) do
+            local class = ent:GetClass()
+            if (class ~= "prop_physics" and class ~= "d6_combat_drone") or ent:GetPhysicsObjectCount() ~= 1 then continue end
+            local body = ent:GetPhysicsObject()
+            if not IsValid(body) or not body:IsMotionEnabled() or body:IsAsleep() then continue end
+            local state = observedProps[ent]
+            if state and state.tick == tick then continue end
+            local center = ent:WorldSpaceCenter()
+            local current = {center=center,velocity=body:GetVelocity(),spin=body:GetAngleVelocity(),tick=tick}
+            observedProps[ent] = current
+            if not state or state.tick ~= tick-1 or ent:IsPlayerHolding() then continue end
+            -- A rotation-independent enclosing box preserves clearance at both ends.
+            local r = bodyRadius(ent)
+            if not r or r >= G.width then continue end
+            local hull = Vector(r,r,r)
+            local gate, exit, u, v, frac = findCrossing(state.center,center,hull,1)
+            if not gate or constraint.HasConstraints(ent) then continue end
+            local dest = exitPoint(exit,u,v,hull)
+            if blocked(dest,hull,ent,MASK_SOLID) then continue end
+            local old, new = gate:GetAngles(), exit:GetAngles()
+            local remainder = G.Rotate((center-state.center)*(1-frac),old,new)
+            local sweep = util.TraceHull({start=dest,endpos=dest+remainder,mins=-hull,maxs=hull,
+                filter=ent,mask=MASK_SOLID})
+            dest = sweep.HitPos
+            local offset = G.Rotate(center-ent:GetPos(),old,new)
+            local angle = G.MapAngles(ent:GetAngles(),gate,exit)
+            -- Source stores the angular velocity of a rigid body in body-local
+            -- space. Rotating the body conserves its local spin components.
+            body:SetAngles(angle)
+            body:SetPos(dest-offset)
+            body:SetVelocity(G.Rotate(state.velocity,old,new))
+            if class == "d6_combat_drone" then
+                for _, key in ipairs({"D6_Vel","D6_DesiredVel","D6_ThrustCur"}) do
+                    if ent[key] then ent[key] = G.Rotate(ent[key],old,new) end
+                end
+                if ent.D6_RouteGate == gate then
+                    ent.D6_PathIdx = (ent.D6_PathIdx or 1)+1
+                    ent.D6_RouteGate = nil
+                end
+            end
+            body:AddAngleVelocity(state.spin-body:GetAngleVelocity())
+            body:Wake()
+            current.center = dest
+        end
+    end
+end)

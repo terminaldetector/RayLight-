@@ -1,28 +1,18 @@
 local WORLD_UP = Vector(0, 0, 1)
 local WORLD_FORWARD = Vector(1, 0, 0)
-local GRAVITY = Vector(0, 0, -600)
 local EPSILON = 0.001
 local PLANE_AGREEMENT = 0.92
 
 local function tangent(direction, normal)
-    return direction - normal * direction:Dot(normal)
+    return D6_Spatial.Tangent(direction, normal)
 end
 
 local function forwardOnPlane(direction, normal)
-    local projected = tangent(direction, normal)
-    if projected:LengthSqr() < EPSILON then
-        projected = tangent(math.abs(normal.z) < 0.8 and WORLD_UP or WORLD_FORWARD, normal)
-    end
-    return projected:GetNormalized()
+    return D6_Spatial.ForwardOnPlane(direction, normal)
 end
 
 local function transport(direction, oldNormal, newNormal)
-    -- Carry the pilot's tangent frame without including the body's steering yaw.
-    local axis = oldNormal:Cross(newNormal)
-    local cosine = oldNormal:Dot(newNormal)
-    if cosine < -0.999 then return forwardOnPlane(direction, newNormal) end
-    return forwardOnPlane(direction + axis:Cross(direction)
-        + axis:Cross(axis:Cross(direction)) / (1 + cosine), newNormal)
+    return D6_Spatial.Transport(direction, oldNormal, newNormal)
 end
 
 local function pose(pos, normal, forward)
@@ -395,7 +385,8 @@ function ENT:DetachSurface(velocity)
 end
 
 local function falling(self, p, now, dt)
-    local velocity = (self.D6Velocity or vector_origin) + GRAVITY * dt
+    local gravity = D6_Spatial.GravityAt(p.pos)
+    local velocity = (self.D6Velocity or vector_origin) + gravity * dt
     local tr = sweep(self, p.pos, p.pos + velocity * dt)
     if clear(tr) then
         self:SetPos(tr.HitPos)

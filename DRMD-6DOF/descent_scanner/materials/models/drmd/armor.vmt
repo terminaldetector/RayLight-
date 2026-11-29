@@ -2,4 +2,6 @@ VertexLitGeneric
 {
  "$basetexture" "drmd/drmd_finish_coating"
  "$color" "[0.4039 0.4549 0.4392]"
+ "$model" "1"
+ "$nocull" "1"
 }

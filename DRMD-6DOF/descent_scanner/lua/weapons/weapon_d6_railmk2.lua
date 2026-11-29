@@ -153,38 +153,49 @@ end
 
 -- Only an owner's armed resonator can consume a rail. Map cover and earlier
 -- entities retain priority; a denied trigger leaves the ordinary trace intact.
-local function RailTrace(owner, from, to, filter)
-    local tr = D6_Wep.CombatTrace({start=from, endpos=to, filter=filter, mask=MASK_SHOT})
-    local supports = D6_Supports
-    if not tr.StartSolid and supports and supports.TraceRail and supports.HitRail then
-        local hit = supports.TraceRail(owner, from, to, tr.Fraction)
-        if hit and hit.fraction < tr.Fraction and supports.HitRail(owner, hit) then
-            return {Hit=true, HitPos=hit.pos, HitNormal=-(to-from):GetNormalized(), D6_Support=true}
+local function RailTrace(owner, from, dir, range, filter)
+    local function intercept(start, ending, limit)
+        local supports = D6_Supports
+        if not supports or not supports.TraceRail or not supports.HitRail then return end
+        local hit = supports.TraceRail(owner, start, ending, limit)
+        if hit and hit.fraction < limit and supports.HitRail(owner, hit) then
+            return {Hit=true, HitPos=hit.pos, HitNormal=-(ending-start):GetNormalized(),
+                Fraction=hit.fraction, D6_Support=true}
         end
     end
-    return tr
+    return D6_Gates.TraceBeam(from,dir,range,filter,intercept)
 end
 
--- ─── Penetrating trace: up to maxHits entities in a line ──
-local function PenetratingTrace(src, dir, range, owner, maxHits)
-    local results   = {}
-    local filterEnt = { owner }
-    local curPos    = src
-
-    for _ = 1, maxHits do
-        if curPos:DistToSqr(src) > range * range then break end
-        local tr = RailTrace(owner, curPos, src + dir * range, filterEnt)
-        if not tr.Hit then
-            table.insert(results, { hitPos = src + dir * range, entity = nil })
-            break
-        end
-        table.insert(results, { hitPos = tr.HitPos, entity = tr.Entity, normal = tr.HitNormal })
-        if not IsValid(tr.Entity) or tr.Entity:GetClass() == "worldspawn" then break end
-        table.insert(filterEnt, tr.Entity)
-        curPos = tr.HitPos + dir * 8
+local function sendRail(segments, charged, damage)
+    for _, segment in ipairs(segments) do
+        net.Start("D6_RailFire2")
+        net.WriteVector(segment[1])
+        net.WriteVector(segment[2])
+        net.WriteBool(charged)
+        net.WriteFloat(damage)
+        net.Broadcast()
     end
+end
 
-    return results
+local function PenetratingTrace(src, dir, range, owner, maxHits)
+    local results, segments = {}, {}
+    local filter = {owner}
+    for index = 1, maxHits do
+        local tr, outgoing, path, remaining = RailTrace(owner,src,dir,range,filter)
+        for i, piece in ipairs(path) do
+            if index > 1 and i == 1 then
+                -- This is the continuation immediately behind the pierced target.
+                segments[#segments][2] = piece[2]
+            else
+                segments[#segments+1] = piece
+            end
+        end
+        results[#results+1] = {hitPos=tr.HitPos,entity=tr.Entity,normal=tr.HitNormal,dir=outgoing}
+        if not tr.Hit or not IsValid(tr.Entity) or tr.Entity:GetClass()=="worldspawn" or remaining<=8 then break end
+        filter[#filter+1] = tr.Entity
+        src, dir, range = tr.HitPos+outgoing*8, outgoing, remaining-8
+    end
+    return results, segments
 end
 
 function SWEP:_DoQuickShot(owner)
@@ -198,7 +209,7 @@ function SWEP:_DoQuickShot(owner)
     local dir = sa:Forward()
     local src = D6_Wep.MuzzleFor(owner, self:GetClass(), 1, MUZZLE)
 
-    local tr = RailTrace(owner, src, src + dir * RAIL_RANGE, owner)
+    local tr, outgoing, segments = RailTrace(owner, src, dir, RAIL_RANGE, owner)
     local hitPos = tr.HitPos
 
     if IsValid(tr.Entity) then
@@ -206,9 +217,9 @@ function SWEP:_DoQuickShot(owner)
         local mass = (IsValid(ph) and ph:GetMass()) or 150
         local dmg = math.Clamp(mass * 0.5, 50, 120)
         if tr.Entity:IsNPC() or tr.Entity:IsPlayer() then
-            D6_Wep.DirectDamage(owner, owner, tr.Entity, dmg, DMG_BULLET, dir * 8000)
+            D6_Wep.DirectDamage(owner, owner, tr.Entity, dmg, DMG_BULLET, outgoing * 8000)
         elseif IsValid(ph) then
-            ph:ApplyForceCenter(dir * mass * 600)
+            ph:ApplyForceCenter(outgoing * mass * 600)
         end
         local ef = EffectData(); ef:SetOrigin(hitPos); ef:SetNormal(tr.HitNormal or -dir); ef:SetMagnitude(2)
         util.Effect("ManhackSparks", ef)
@@ -217,12 +228,7 @@ function SWEP:_DoQuickShot(owner)
     D6_Wep.ApplyRecoil(owner, dir, 90)
 
     D6_Wep.MarkShot(self, src, 1.3)
-    net.Start("D6_RailFire2")
-        net.WriteVector(src)
-        net.WriteVector(hitPos)
-        net.WriteBool(false)
-        net.WriteFloat(0)
-    net.Broadcast()
+    sendRail(segments,false,0)
 
     owner:EmitSound("weapons/physcannon/superphys_launch1.wav", 80, 115)
     SetRecovery(self, 0.5)
@@ -238,35 +244,28 @@ function SWEP:_DoChargedShot(owner)
     local sa   = D6_Wep.ShootAng(owner)
     local dir  = sa:Forward()
     local src  = D6_Wep.MuzzleFor(owner, self:GetClass(), 1, MUZZLE)
-    local hits = PenetratingTrace(src, dir, RAIL_RANGE, owner, 3)
+    local hits, segments = PenetratingTrace(src, dir, RAIL_RANGE, owner, 3)
     local baseDmg = math.random(100, 250)
-    local endPos  = src + dir * RAIL_RANGE
 
     for i, hit in ipairs(hits) do
-        endPos = hit.hitPos
         local dmgMult = 0.5 ^ (i - 1)
         local hitDmg  = baseDmg * dmgMult
         if IsValid(hit.entity) and (hit.entity:IsNPC() or hit.entity:IsPlayer()) then
             D6_Wep.DirectDamage(owner, owner, hit.entity, hitDmg, DMG_BULLET,
-                dir * 8000 * dmgMult)
+                hit.dir * 8000 * dmgMult)
             local ef = EffectData()
             ef:SetOrigin(hit.hitPos); ef:SetNormal(hit.normal or -dir); ef:SetMagnitude(3)
             util.Effect("ManhackSparks", ef)
         elseif IsValid(hit.entity) then
             local ph = hit.entity:GetPhysicsObject()
-            if IsValid(ph) then ph:ApplyForceCenter(dir * ph:GetMass() * 800 * dmgMult) end
+            if IsValid(ph) then ph:ApplyForceCenter(hit.dir * ph:GetMass() * 800 * dmgMult) end
         end
     end
 
     D6_Wep.ApplyRecoil(owner, dir, 150)
 
     D6_Wep.MarkShot(self, src, 1.3)
-    net.Start("D6_RailFire2")
-        net.WriteVector(src)
-        net.WriteVector(endPos)
-        net.WriteBool(true)
-        net.WriteFloat(baseDmg)
-    net.Broadcast()
+    sendRail(segments,true,baseDmg)
 
     owner:EmitSound("ambient/energy/zap9.wav", 85, 78)
     SetRecovery(self, 1.5)

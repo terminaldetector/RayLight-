@@ -95,8 +95,11 @@ concommand.Add("d6_verify_combat_actor", function(ply)
         timer.Simple(0.1, function()
             check("lethal engine damage emits exactly one OnNPCKilled", kills[actor] == 1)
             check("dead actor leaves active registry", not D6_Actors.IsCombat(actor))
-            check("dedicated dead body retires without manual cleanup", not IsValid(actor))
-            timer.Simple(0.1, function()
+            local expires = IsValid(actor) and actor:GetNWFloat("D6_DestructionEnds", 0) or 0
+            check("dead actor keeps its non-solid destruction body until its deadline",
+                IsValid(actor) and actor:GetSolid() == SOLID_NONE and expires > CurTime())
+            timer.Simple(math.max(0.1, expires - CurTime() + 0.1), function()
+                check("dedicated dead body retires without manual cleanup", not IsValid(actor))
                 check("post-death cleanup does not emit a duplicate event", kills[actor] == 1)
                 check("ordinary scanner remains outside D6 dispatchers", IsValid(stock)
                     and not D6_Actors.IsCombat(stock) and stock.D6_Variant == nil)

@@ -23,6 +23,7 @@ function Vec:Dot(b) return self.x*b.x+self.y*b.y+self.z*b.z end
 function Vec:LengthSqr() return self:Dot(self) end
 function Vec:Length() return math.sqrt(self:LengthSqr()) end
 function Vec:GetNormalized() local l=self:Length(); return l>0 and self*(1/l) or Vector() end
+function Vec:Distance(b) return (self-b):Length() end
 function Vec:DistToSqr(b) return (self-b):LengthSqr() end
 function Vec:Angle() return {direction=self} end
 vector_origin = Vector()
@@ -31,7 +32,8 @@ local timers, vectors = {}, {}
 timer = {Simple=function(_,fn) timers[#timers+1]=fn end}
 local function flush() local queued=timers; timers={}; for _,fn in ipairs(queued) do fn() end end
 net = {Start=function() vectors={} end,WriteVector=function(v) vectors[#vectors+1]=v end,
-    WriteBool=function() end,WriteFloat=function() end,Broadcast=function() end}
+    WriteBool=function() end,WriteFloat=function() end,Broadcast=function() end,
+    WriteNormal=function() end,WriteString=function() end,SendPVS=function() end}
 util = {AddNetworkString=function() end,IsValidModel=function() return false end,
     SpriteTrail=function() end,Effect=function() end}
 function EffectData() return {SetOrigin=function() end,SetNormal=function() end,SetMagnitude=function() end} end
@@ -43,6 +45,7 @@ local function projectile()
     local e={valid=true,pos=Vector(),impacts=0}
     local body={valid=true,velocity=Vector(30,40,50)}
     function body:GetVelocity() return self.velocity end
+    function body:SetPos(v) e.pos=v end
     function body:SetVelocity(v) self.velocity=v end
     function body:Wake() end
     function body:EnableGravity() end
@@ -58,7 +61,11 @@ local function projectile()
     function e:Spawn() end
     function e:SetCollisionGroup() end
     function e:SetRenderMode() end
+    function e:SetNW2Int(_,v) self.epoch=v end
+    function e:GetNW2Int(_,fallback) return self.epoch or fallback end
     function e:SetNW2Bool() end
+    function e:SetNW2String() end
+    function e:SetNWString() end
     function e:SetNWFloat() end
     function e:SetColor() end
     function e:Remove() self.valid=false end
@@ -77,14 +84,16 @@ local file=assert(io.open(root.."d6_weapon_core.lua","r"))
 local core=file:read("*a");file:close()
 D6_Wep={Recoil=function() return 1 end,Inherit=function() return 1 end,
     ShipVel=function() return Vector() end,DmgClass=function() return {} end,
-    TagProjectile=function() end,MarkShot=function() end}
+    MarkShot=function() end}
 local step=assert(core:match('(function D6_Wep.StepProjectile.-)\n    hook.Add%("Tick", "D6_ProjectileSweep"'))
 assert(load(step,"@d6_weapon_core.lua:StepProjectile"))()
 local recoil=assert(core:match('(function D6_Wep.ApplyRecoil.-)\n%-%- ═'))
 assert(load(recoil,"@d6_weapon_core.lua:ApplyRecoil"))()
 local fire=assert(core:match('(function D6_Wep.FireProjectile.-)\n    %-%- ── Хелперы'))
 -- Constructor dependencies are the same upvalues it has in the real module.
-assert(load("local tracked,shotMesh={},{}\n"..fire,"@d6_weapon_core.lua:FireProjectile"))()
+local presentation=assert(core:match('(local shotMesh.-)\n    function D6_Wep.Ordnance'))
+local visualEvents=assert(core:match('(function D6_Wep.MuzzleFX.-)\n    local ordinaryPrimary'))
+assert(load(table.concat({"local tracked={}",presentation,visualEvents,fire},"\n"),"@d6_weapon_core.lua:FireProjectile"))()
 local markShot=assert(core:match('(local ordinaryPrimary.-)\n    function D6_Wep.TrySpend'))
 assert(load(markShot,"@d6_weapon_core.lua:MarkShot"))()
 D6_Arsenal={NativeModel=function() return "models/test.mdl" end}
@@ -93,15 +102,18 @@ local wallFraction, portalFraction, supportFraction, mode = 1, nil, nil, nil
 local queried,handled,gates=0,0,{}
 local supportPos, portalPos=Vector(2,0,0),Vector(90,80,70)
 D6_Wep.CombatTrace=function(data)
-    return {Fraction=wallFraction,Hit=wallFraction<1,Entity=wallFraction<1 and world or nil,
-        HitPos=data.start+(data.endpos-data.start)*wallFraction,HitNormal=Vector(-1,0,0)}
+    local limit = data.start.x >= portalPos.x and 1 or wallFraction
+    return {Fraction=limit,Hit=limit<1,Entity=limit<1 and world or nil,
+        HitPos=data.start+(data.endpos-data.start)*limit,HitNormal=Vector(-1,0,0)}
 end
-D6_Gates={MoveShot=function(_,_,_,_,velocity,limit)
+D6_Gates={MoveShot=function(_,from,_,_,velocity,limit)
+    if from.x >= portalPos.x then return end
     gates[#gates+1]=limit
-    if portalFraction and portalFraction<limit then return portalPos,Vector(0,velocity:Length(),0) end
+    if portalFraction and portalFraction<limit then return portalPos,Vector(0,velocity:Length(),0),portalFraction end
 end}
 local supports={}
-function supports.TraceProjectile(_,_,_,_,limit)
+function supports.TraceProjectile(_,from,_,_,limit)
+    if from.x >= portalPos.x then return end
     queried=queried+1
     if supportFraction and supportFraction<limit then
         return {fraction=supportFraction,pos=supportPos,support={valid=true}}
@@ -130,7 +142,7 @@ check(D6_Wep.StepProjectile(e,s,.1)=="impact" and e.hit==world,"map before suppo
 check(handled==0 and gates[1]==.3,"wall fraction bounds all auxiliary interception")
 reset();wallFraction=.9;supportFraction=.4;portalFraction=.2;mode="consume"
 e=projectile();s=state(Vector(30,40,50))
-check(D6_Wep.StepProjectile(e,s,.1)=="portal" and same(e.pos,portalPos),"portal before support wins")
+check(D6_Wep.StepProjectile(e,s,.1)=="portal" and same(e.pos,portalPos+Vector(0,s.velocity:Length()*.08,0)) and e.epoch==1,"portal wins and consumes only the unused time on exit")
 check(handled==0 and near(gates[1],.4),"earlier portal does not spend support capacity")
 reset();supportFraction=.2;portalFraction=.6;mode="consume"
 e=projectile();s=state(Vector(30,40,50))
@@ -147,7 +159,7 @@ check(same(s.last,e.pos) and e.owner==originalOwner and e.damage==25,"redirect s
 reset();supportFraction=.2;portalFraction=.6
 e=projectile();s=state(Vector(30,40,50))
 check(D6_Wep.StepProjectile(e,s,.1)=="portal" and #gates==2,"denied support preserves farther portal crossing")
-check(handled==1 and same(e.pos,portalPos),"denied support handled only once")
+check(handled==1 and same(e.pos,portalPos+Vector(0,s.velocity:Length()*.04,0)),"denied support handled only once")
 reset();supportFraction=.2;mode="redirect"
 e,body=projectile();e.pos=Vector(3,4,5);s=state(nil)
 check(D6_Wep.StepProjectile(e,s,.1)=="redirect" and s.velocity==nil,"physical projectile retains physical integration")
@@ -158,6 +170,7 @@ check(D6_Wep.StepProjectile(e,s,.1)==nil and queried==0 and same(e.pos,Vector())
 -- Constructor metadata must never impersonate the pilot's active weapon.
 local activeQueries=0
 local owner={valid=true,D6On=true,D6Vel=Vector()}
+function owner:GetClass() return "player" end
 function owner:IsPlayer() return true end
 function owner:GetActiveWeapon() activeQueries=activeQueries+1; return {valid=true,GetClass=function() return "weapon_d6_bfg" end} end
 function owner:GetShootPos() return Vector() end
@@ -248,6 +261,11 @@ D6_Supports={TraceRail=function(_,from,to,limit)
     if traceCount>railAfter and railFraction<limit then return {fraction=railFraction,pos=from+(to-from)*railFraction} end
 end,HitRail=function() railTriggers=railTriggers+1;return true end}
 SWEP={Primary={},Secondary={}}
+-- Actual ray loop, with no mounted gate in these support-only fixtures.
+local source = assert(io.open(root.."d6_gates.lua","r"))
+local gatesSource = source:read("*a"); source:close()
+local ray = assert(gatesSource:match('(function G.TraceBeam.-)\nend\n'))
+assert(load("local G=D6_Gates; local findCrossing=function() end; "..ray.."\nend","@d6_gates.lua:TraceBeam"))()
 dofile(root.."weapons/weapon_d6_railmk2.lua")
 local rail=setmetatable({valid=true,next=0},{__index=SWEP})
 function rail:GetClass() return "weapon_d6_railmk2" end

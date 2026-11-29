@@ -1,0 +1,17 @@
+Garry's Mod x86-64 dedicated 2026.04.29/24 10215, Sandbox, d6_relay_vault.
+Production scene with the compact scanner hull, scripted 6DOF input and a SourceTV relay.
+[D6 Authored Scene QA] PASS | production scene opens from Sandbox | d6_relay_vault
+[D6 Authored Scene QA] PASS | arrival has active 6DOF flight
+[D6 Authored Scene QA] PASS | mounted wall and ceiling gates are paired
+[D6 Authored Scene QA] PASS | three live crates share a switchable field
+[D6 Authored Scene QA] PASS | compiled Spider spawns on the north ceiling
+[D6 Authored Scene QA] PASS | authored ceiling route leads into the north wall
+[D6 Authored Scene QA] PASS | live input crosses from wall to ceiling with rotated view | 2267.071777 -70.000000 1455.973511
+[D6 Authored Scene QA] PASS | production swept projectile starts in the first chamber
+[D6 Authored Scene QA] PASS | projectile emerges along the exit normal
+[D6 Authored Scene QA] PASS | a real bullet changes the panel from floor to wall
+[D6 Authored Scene QA] PASS | free crate slides to the new lower plane | 92.4 SU
+[D6 Authored Scene QA] PASS | the compact Spider fires live from the ceiling
+[D6 Authored Scene QA] PASS | live Spider reaches the vertical surface with planted contacts
+[D6 Authored Scene QA] PASS | scene cleanup leaves no authored fixtures
+[D6 Authored Scene QA] COMPLETE | 14 checks | 0 failures

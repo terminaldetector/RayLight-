@@ -20,6 +20,11 @@ local ThirdPerson   = false
 local CamLag        = Vector(0, 0, 0)
 local RollVel       = 0
 local CameraFOVKick = 0
+local LastSurfaceNormal
+local GateSequence = 0
+local GatePrediction
+local GateAck = false
+local LastGateCommand = 0
 
 local Remote = {}
 
@@ -41,7 +46,11 @@ net.Receive("D6_Toggle", function()
             Dashing = false
             CameraFOVKick = 0
             RollVel = 0
+            LastSurfaceNormal = nil
             CamLag = Vector()
+            GatePrediction = nil
+            GateAck = false
+            LastGateCommand = 0
         end
     end
 end)
@@ -77,11 +86,23 @@ end)
 -- =========================================================
 hook.Add("CreateMove", "D6_Cam_CM", function(cmd)
     local ply = LocalPlayer()
+    if IsValid(ply) then D6_Spatial.SetScannerHull(ply, ply:GetNWBool("D6On", false)) end
     if not IsValid(ply) or not ply:GetNWBool("D6On", false) then
         CamReady = false; return
     end
     if not CamReady or not Ang then
-        Ang = cmd:GetViewAngles(); CamReady = true
+        if not GateAck or not Ang then Ang = cmd:GetViewAngles() end
+        CamReady = true
+    end
+    local now = RealTime()
+    if GatePrediction and now >= GatePrediction.expires then
+        -- A server rejection may be silent (for example, a newly blocked exit).
+        -- Undo the portal basis and keep mouse input accumulated after the prediction.
+        Ang = D6_Gates.RotateAngles(Ang, GatePrediction.exit, GatePrediction.entry)
+        if Dashing then DashDir = D6_Gates.Rotate(DashDir, GatePrediction.exit, GatePrediction.entry) end
+        GatePrediction = nil
+        GateAck = true
+        CamLag = Vector()
     end
     local ft = FrameTime()
     if ft <= 0 then return end
@@ -107,8 +128,22 @@ hook.Add("CreateMove", "D6_Cam_CM", function(cmd)
     local rollIn = 0
     if input.IsKeyDown(KEY_LSHIFT) then rollIn = rollIn - 1 end
     if input.IsKeyDown(KEY_F)      then rollIn = rollIn + 1 end
-    RollVel = Lerp(ft * 5, RollVel, rollIn * ROLL_SPEED) -- было ft*8: крен инерционнее
-    Ang:RotateAroundAxis(Ang:Forward(), RollVel * ft)
+    local normal = not GatePrediction and D6_Spatial.SurfaceNormal(ply) or nil
+    if normal then
+        RollVel = 0
+        if LastSurfaceNormal and normal:Dot(LastSurfaceNormal) < 0.998 then
+            Ang = D6_Spatial.TransportView(Ang, LastSurfaceNormal, normal)
+        end
+        local forward = Ang:Forward()
+        local surfaceUp = D6_Spatial.Tangent(normal, forward)
+        if surfaceUp:LengthSqr() > 0.02 then
+            Ang = LerpAngle(math.min(ft*9, 1), Ang, forward:AngleEx(surfaceUp:GetNormalized()))
+        end
+    else
+        RollVel = Lerp(ft * 5, RollVel, rollIn * ROLL_SPEED)
+        Ang:RotateAroundAxis(Ang:Forward(), RollVel * ft)
+    end
+    LastSurfaceNormal = normal
 
     Ang.r = math.Clamp(((Ang.r + 180) % 360) - 180, -ROLL_LIMIT, ROLL_LIMIT)
 
@@ -129,13 +164,16 @@ hook.Add("CreateMove", "D6_Cam_CM", function(cmd)
     end
     XKeyDown = xDown
 
-    local now = RealTime()
-    if now - LastSendT >= 1 / ANG_HZ then
-        if math.abs(math.AngleDifference(Ang.p, LastAng.p)) > ANG_THRESH
+    if not GatePrediction and (GateAck or now - LastSendT >= 1 / ANG_HZ) then
+        if GateAck or math.abs(math.AngleDifference(Ang.p, LastAng.p)) > ANG_THRESH
         or math.abs(math.AngleDifference(Ang.y, LastAng.y)) > ANG_THRESH
         or math.abs(math.AngleDifference(Ang.r, LastAng.r)) > ANG_THRESH then
-            net.Start("D6_AngSync"); net.WriteAngle(Ang); net.SendToServer()
-            LastAng = Angle(Ang.p, Ang.y, Ang.r); LastSendT = now
+            net.Start("D6_AngSync")
+            net.WriteUInt(GateSequence, 16)
+            net.WriteAngle(Ang)
+            net.SendToServer()
+            LastAng = Angle(Ang.p, Ang.y, Ang.r)
+            LastSendT, GateAck = now, false
         end
     end
 end)
@@ -234,10 +272,38 @@ concommand.Add("d6_level", function()
     end
 end)
 
-net.Receive("D6_GateView", function()
-    Ang = net.ReadAngle()
-    LocalPlayer().D6Ang = Ang
-    LastAng = Angle(Ang.p, Ang.y, Ang.r)
+local function applyGateView(ply, angle)
+    Ang = angle
+    CamReady = true
+    ply.D6Ang = Ang
+    ply.D6SurfacePredictedNormal = nil
+    LastSurfaceNormal = nil
     CamLag = Vector()
     RollVel = 0
+end
+
+function D6_Gates.PlayerViewPredicted(ply, command, angle, entry, exit)
+    if not CamReady or GatePrediction or command <= LastGateCommand then return end
+    LastGateCommand = command
+    GatePrediction = {command=command, angle=Angle(angle.p, angle.y, angle.r), entry=entry, exit=exit,
+        expires=RealTime() + math.Clamp(0.45 + ply:Ping()*0.003, 0.55, 2.5)}
+    if Dashing then DashDir = D6_Gates.Rotate(DashDir, entry, exit) end
+    applyGateView(ply, angle)
+end
+
+net.Receive("D6_GateView", function()
+    local angle, sequence, command = net.ReadAngle(), net.ReadUInt(16), net.ReadUInt(32)
+    local distance = (sequence - GateSequence) % 65536
+    if distance == 0 or distance >= 32768 then return end
+    GateSequence, GateAck = sequence, true
+    LastGateCommand = math.max(LastGateCommand, command)
+    if GatePrediction and GatePrediction.command == command and Ang then
+        -- Rebase any mouse turns since prediction onto the authoritative exit orientation.
+        local _, delta = WorldToLocal(vector_origin, Ang, vector_origin, GatePrediction.angle)
+        local _, corrected = LocalToWorld(vector_origin, delta, vector_origin, angle)
+        angle = corrected
+    end
+    GatePrediction = nil
+    local ply = LocalPlayer()
+    if IsValid(ply) then applyGateView(ply, angle) end
 end)

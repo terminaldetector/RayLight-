@@ -41,11 +41,6 @@ local function reserveVolley(round, owner)
     return volley
 end
 
-local function activePilot(target)
-    return IsValid(target) and target:IsPlayer() and target:Alive()
-        and target:GetNWBool("D6On", false) and not target:InVehicle()
-end
-
 local function clearAt(pos, bounds, filter)
     if not util.IsInWorld(pos) then return false end
     local clearance = util.TraceHull({
@@ -87,9 +82,9 @@ local function burst(round, volley, impact, normal, filter)
         local shard = D6_Wep.FireProjectile({
             owner = owner, pos = origin, dir = direction, speed = shardSpeed, inherit = 0,
             swept = true, physRadius = shardBounds.x, life = shardLife,
-            dmgClass = "energy", art = shardArt, color = shardColor,
+            dmgClass = "energy", art = shardArt, color = shardColor, fxTag = "hopper_shard",
             onHit = function(projectile, target)
-                if not IsValid(owner) or not activePilot(target) or volley.hit[target] then return end
+                if not D6_EnemyAI.CanAttack(owner,target) or volley.hit[target] then return end
                 -- Nearby hulls may touch several rays before the pattern separates.
                 volley.hit[target] = true
                 D6_Wep.DirectDamage(owner, projectile, target, shardDamage, D6_Wep.DmgClass("energy").dmgType, direction * 700)
@@ -104,10 +99,7 @@ local function burst(round, volley, impact, normal, filter)
         trackMember(shard, volley)
     end
 
-    local effect = EffectData()
-    effect:SetOrigin(origin)
-    effect:SetNormal(normal)
-    util.Effect("cball_explode", effect)
+    D6_Wep.ImpactFX(origin, normal, "hopper_burst")
     trace(round, "round_burst", ("count=%d origin=%s"):format(#shards, tostring(origin)))
 end
 
@@ -155,13 +147,14 @@ function ENT:Launch(velocity)
         last = origin, velocity = Vector(velocity.x, velocity.y, velocity.z), extents = parentBounds, filter = filter,
     }
     self:SetAngles(velocity:Angle())
-    D6_Wep.TagProjectile(self, parentArt, 1.65)
+    D6_Wep.TagProjectile(self, parentArt, 1.65, "hopper_core")
     if D6_Supports and D6_Supports.TagProjectile then D6_Supports.TagProjectile(self, owner) end
 
     D6_TrackProjectile(self, owner, function(round, target, impact, normal)
         if target == nil or not IsValid(owner) then return end
         if IsValid(target) and (target:IsPlayer() or target:IsNPC() or target:IsNextBot()) then
-            if activePilot(target) then
+            D6_Wep.ImpactFX(impact, normal, "hopper_core")
+            if D6_EnemyAI.CanAttack(owner,target) then
                 local incoming = round.D6_HopperFlight.velocity:GetNormalized()
                 D6_Wep.DirectDamage(owner, round, target, parentDamage, D6_Wep.DmgClass("explosive").dmgType, incoming * 1200)
             end

@@ -126,7 +126,8 @@ function D6_Wep.Targetable(owner, target)
 end
 
 function D6_Wep.Damageable(target)
-    return IsValid(target) and (target:IsNPC() or target:IsPlayer() or target.D6_EpisodeTarget)
+    return IsValid(target) and (target:IsNPC() or target:IsPlayer() or target.D6_EpisodeTarget
+        or target:GetClass() == "d6_gravity_panel")
 end
 
 local enforcerHulls = {}
@@ -237,10 +238,29 @@ if SERVER then
     end
     local tracked = {}
     local shotMesh = {kinetic = "shot_kinetic", energy = "shot_energy", explosive = "shot_rocket", exotic = "shot_exotic"}
+    local shotFamily = {
+        shot_kinetic = "kinetic", shot_shard = "kinetic",
+        shot_energy = "arc", shot_arcpulse = "arc", shot_exotic = "arc",
+        shot_shell = "rocket", shot_rocket = "rocket", shot_homing = "rocket", shot_cluster = "rocket",
+        shot_ion = "heavy", shot_mega = "rocket",
+    }
 
-    function D6_Wep.TagProjectile(ent, kind, scale)
+    local function shotPresentation(owner, art, support, explicit)
+        if explicit then return explicit end
+        local family = shotFamily[shotMesh[art] or art]
+        if not family then return art end
+        if support then return family == "rocket" and "support_rocket" or "support_bolt" end
+        if not IsValid(owner) then return art end
+        if owner.GetSpiderForm and owner:GetClass() == "d6_spider_turret" then
+            return owner:GetSpiderForm() == 2 and "spider_heavy" or "spider_compact"
+        end
+        return owner.IsNPC and owner:IsNPC() and "enemy_" .. family or art
+    end
+
+    function D6_Wep.TagProjectile(ent, kind, scale, presentation)
         ent:SetNWString("D6_ProjectileArt", shotMesh[kind] or kind)
         ent:SetNWFloat("D6_ProjectileArtScale", scale or 1)
+        if presentation and presentation ~= kind then ent:SetNW2String("D6_ShotFX", presentation) end
     end
 
     function D6_Wep.Ordnance(key, pos, owner, options)
@@ -271,6 +291,14 @@ if SERVER then
         net.Start("D6_MuzzleFX", true)
         net.WriteVector(pos)
         net.WriteNormal(direction)
+        net.WriteString(kind)
+        net.SendPVS(pos)
+    end
+
+    function D6_Wep.ImpactFX(pos, normal, kind)
+        net.Start("D6_ImpactFX", true)
+        net.WriteVector(pos)
+        net.WriteNormal(normal or vector_up)
         net.WriteString(kind)
         net.SendPVS(pos)
     end
@@ -334,10 +362,10 @@ if SERVER then
     -- One segment arbitrates map collision, portals and support devices. A support
     -- never wins through a wall or an earlier portal; failed/empty devices are inert.
     -- collision is supplied only from the deferred VPhysics contact wrapper below.
-    function D6_Wep.StepProjectile(ent, state, dt, collision)
+    function D6_Wep.StepProjectile(ent, state, dt, collision, hops)
         if ent.D6_SupportImpactPending and not collision then return end
         local from = state.last
-        if state.steer and not collision then state.velocity = state.steer(ent, from, state.velocity, dt) end
+        if state.steer and not collision and not hops then state.velocity = state.steer(ent, from, state.velocity, dt) end
         local to = collision and collision.HitPos or (state.velocity and from + state.velocity*dt or ent:GetPos())
         local tr = D6_Wep.CombatTrace({
             start = from, endpos = to, mask = MASK_SHOT, mins = -state.extents, maxs = state.extents,
@@ -350,18 +378,28 @@ if SERVER then
         local physical = not state.velocity and ent:GetPhysicsObject()
         local incoming = state.velocity or (collision and collision.OurOldVelocity)
             or (IsValid(physical) and physical:GetVelocity()) or ent:GetVelocity()
-        local dest, velocity
-        -- Physical projectiles retain their native integration; swept projectiles
-        -- retain their existing portal path and compare its entry to the support.
-        if state.velocity and not tr.StartSolid then
-            dest, velocity = D6_Gates.MoveShot(ent, from, to, state.extents.x, state.velocity, maxFraction)
-        end
-        if dest then
-            state.velocity, state.last = velocity, dest
+        local dest, velocity, fraction
+        local function crossPortal(limit)
+            if tr.StartSolid or (hops or 0) >= 4 then return end
+            dest, velocity, fraction = D6_Gates.MoveShot(ent, from, to, state.extents.x, incoming, limit)
+            if not dest then return end
+            ent:SetNW2Int("D6_ShotTrailEpoch", ent:GetNW2Int("D6_ShotTrailEpoch",0)+1)
             ent:SetPos(dest)
             ent:SetAngles(velocity:Angle())
-            return "portal"
+            state.last, state.velocity = dest, velocity
+            local elapsed = IsValid(physical) and from:Distance(to)/math.max(incoming:Length(),1) or dt
+            local remaining = elapsed * (1-fraction)
+            local result = remaining > 0 and D6_Wep.StepProjectile(ent,state,remaining,nil,(hops or 0)+1)
+            if IsValid(physical) and IsValid(ent) then
+                physical:SetPos(state.last)
+                physical:SetVelocity(state.velocity)
+                state.velocity = nil
+                physical:Wake()
+            end
+            return result ~= "move" and result or "portal"
         end
+        local transit = crossPortal(maxFraction)
+        if transit then return transit end
         if supportHit and supportHit.fraction < tr.Fraction then
             local action = supports.HandleProjectile(ent, supportHit, incoming)
             if action and action.kind == "consume" then
@@ -383,15 +421,8 @@ if SERVER then
             end
             -- The device can become empty/ineligible between query and handling.
             -- In that case a portal farther along the original segment still wins.
-            if state.velocity then
-                dest, velocity = D6_Gates.MoveShot(ent, from, to, state.extents.x, state.velocity, tr.Fraction)
-                if dest then
-                    state.velocity, state.last = velocity, dest
-                    ent:SetPos(dest)
-                    ent:SetAngles(velocity:Angle())
-                    return "portal"
-                end
-            end
+            transit = crossPortal(tr.Fraction)
+            if transit then return transit end
         end
         if tr.Hit then
             ent.D6_Impact(tr.Entity, tr.HitPos, tr.HitNormal)
@@ -450,6 +481,7 @@ if SERVER then
         if not cfg.swept then p.D6_PhysRadius = radius end
         p.D6_DamageClass = cfg.dmgClass
         local projectileArt = cfg.art or cfg.dmgClass or "kinetic"
+        local presentation = shotPresentation(owner, projectileArt, p.D6_SupportShot, cfg.fxTag)
         local customModel = not cfg.art and cfg.model and util.IsValidModel(cfg.model)
         p.D6_Model = customModel and cfg.model or D6_Arsenal.NativeModel(shotMesh[projectileArt] or projectileArt)
         p:SetPos(cfg.pos)
@@ -462,8 +494,9 @@ if SERVER then
         if cfg.projectileTint then p:SetNW2Bool("D6_ProjectileTint",true) end
         p:SetRenderMode(cfg.renderAdd ~= false and RENDERMODE_TRANSADD or RENDERMODE_NORMAL)
 
-        -- Трассеры
-        if cfg.trails then
+        -- Recognized DRMD shots draw a bounded client history from the swept
+        -- body. Keep SpriteTrail only for external models without that renderer.
+        if cfg.trails and (customModel or not shotFamily[shotMesh[projectileArt] or projectileArt]) then
             for i, t in ipairs(cfg.trails) do
                 local sw = t.sw or 12
                 util.SpriteTrail(p, i - 1, t.col or dc.tracer, false,
@@ -485,19 +518,13 @@ if SERVER then
         end
 
         local weapon = cfg.weapon
-        if not customModel then D6_Wep.TagProjectile(p, projectileArt, cfg.artScale) end
-        if cfg.muzzleFX then D6_Wep.MuzzleFX(cfg.pos, direction, projectileArt) end
+        if not customModel then D6_Wep.TagProjectile(p, projectileArt, cfg.artScale, presentation) end
+        if cfg.muzzleFX then D6_Wep.MuzzleFX(cfg.pos, direction, presentation) end
         if IsValid(weapon) then D6_Wep.MarkShot(weapon, cfg.pos, cfg.recoil and cfg.recoil / 80 or 0.8) end
         if cfg.recoil then D6_Wep.ApplyRecoil(owner, direction, cfg.recoil) end
 
         D6_TrackProjectile(p, owner, function(projectile, hitEnt, hitPos, normal)
-            if hitEnt ~= nil then
-                net.Start("D6_ImpactFX", true)
-                net.WriteVector(hitPos)
-                net.WriteNormal(normal)
-                net.WriteString(projectileArt)
-                net.SendPVS(hitPos)
-            end
+            if hitEnt ~= nil then D6_Wep.ImpactFX(hitPos, normal, presentation) end
             if cfg.onHit then cfg.onHit(projectile, hitEnt, hitPos, normal) end
         end, cfg.life or 5, cfg.swept)
 

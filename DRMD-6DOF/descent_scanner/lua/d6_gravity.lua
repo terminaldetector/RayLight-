@@ -43,6 +43,7 @@ local function capture(npc, ent, body)
     local props = npc.D6_HeldProps
     if #props >= capacity then return end
     launched[ent] = nil
+    if D6_Spatial then D6_Spatial.RestorePropGravity(ent) end
     caught[ent] = {carrier = npc, list = props, collision = ent:GetCollisionGroup(), gravity = body:IsGravityEnabled()}
     ent.D6_BeingHeld, ent.D6_MasterOwner = true, npc
     ent:SetNWEntity("D6_GravityCarrier", npc)
