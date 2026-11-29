@@ -446,7 +446,7 @@ hook.Add("Think", "D6Frags_ChopperAI", function()
             if D6_Patterns.AimVolley(npc,enemy,1,"kinetic",1780,CHOPPER_BULLET_DMG,nil,math.Rand(-.025,.025)) then
                 npc:EmitSound("weapons/rpg/rocketfire1.wav", 75, 140)
 
-                npc.D6_BurstLeft = npc.D6_BurstLeft - 1
+                npc.D6_BurstLeft = (npc.D6_BurstLeft or CHOPPER_BURST_RPM) - 1
                 npc.D6_NextShot  = CurTime() + CHOPPER_BURST_CD
 
                 -- Конец очереди → перезарядка
