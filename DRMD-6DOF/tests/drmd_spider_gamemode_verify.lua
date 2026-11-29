@@ -10,6 +10,7 @@ local checks, failures, pilot, body, enemy = 0, 0, nil, nil, nil
 local identified, enemyAim, wings, supportHits = false, false, 0, 0
 local phase, initialBody, retiredEnemy, originalDrive, reloadCommands = "encounter", nil, nil, nil, 0
 local swapFrom, swapNormal, rematchEnemy, heavyBody
+local wingBefore, previousEnemy, selectedWeapon, settleUntil, exitCommands
 local function check(label, pass, detail)
     checks = checks + 1
     if not pass then failures = failures + 1 end
@@ -36,6 +37,27 @@ local function lethalDamage(target, attacker, source)
     target:TakeDamageInfo(info)
 end
 
+local function wing()
+    local out = {}
+    for slot = 1, 3 do
+        local support = D6_Supports.GetEntity(pilot, slot)
+        if not IsValid(support) or support:GetOwner() ~= pilot then return end
+        out[slot] = support
+    end
+    return out
+end
+
+local function walkingWithWing()
+    if not pilot:Alive() or pilot:GetMoveType() ~= MOVETYPE_WALK or pilot:GetNoDraw()
+        or pilot:IsFlagSet(FL_NOTARGET) or pilot:GetNWBool("D6On") or not D6_Supports.CanUse(pilot) then return false end
+    local current = wing()
+    if not current or not wingBefore then return false end
+    for slot, support in ipairs(current) do
+        if support ~= wingBefore[slot] or support:GetPos():DistToSqr(pilot:GetShootPos()) > 260 ^ 2 then return false end
+    end
+    return true
+end
+
 local map = game.GetMap()
 if not check("engine starts registered standalone abaddon_spider",
     engine.ActiveGamemode() == "abaddon_spider" and (map == "gm_construct" or map == "gm_flatgrass"),
@@ -56,12 +78,15 @@ hook.Add("StartCommand", tag, function(ply, cmd)
         if phase == "reload" then
             cmd:SetButtons(IN_RELOAD)
             reloadCommands = reloadCommands + 1
+        elseif phase == "exit_key" then
+            cmd:SetButtons(IN_USE)
+            exitCommands = exitCommands + 1
         end
     end
     return originalDrive(ply, cmd)
 end)
 
-local started, deadline = CurTime(), CurTime() + 20
+local started, deadline = CurTime(), CurTime() + 29
 hook.Add("EntityTakeDamage", tag, function(victim, info)
     if victim ~= enemy or info:GetAttacker() ~= pilot then return end
     local source = info:GetInflictor()
@@ -116,19 +141,43 @@ timer.Create(tag, 0.05, 0, function()
         if not IsValid(enemy) and now < deadline then return end
         if not check("heavy piloted form receives its own compact opponent",
             IsValid(enemy) and enemy:GetSpiderForm() == 1 and not IsValid(enemy:GetSpiderPilot())) then finish(); return end
-        phase = "destroy_pilot"
+        wingBefore, previousEnemy, exitCommands = wing(), enemy, 0
+        phase = "exit_key"
+        return
+    elseif phase == "exit_key" then
+        if session and now < deadline then return end
+        phase, settleUntil = "walk_after_exit", now + 1.0
+        return
+    elseif phase == "walk_after_exit" then
+        if now < settleUntil then return end
+        if not check("real E exits Spider mode and the same three escorts move back to the ordinary pawn",
+            exitCommands > 0 and not IsValid(heavyBody) and not IsValid(previousEnemy) and not IsValid(body)
+            and not session and walkingWithWing(), tostring(exitCommands) .. " input commands") then finish(); return end
+        pilot:Give("weapon_physgun")
+        pilot:SelectWeapon("weapon_physgun")
+        phase, settleUntil = "reenter", now + 0.30
+        return
+    elseif phase == "reenter" then
+        if now < settleUntil then return end
+        selectedWeapon = pilot:GetActiveWeapon()
+        concommand.Run(pilot, "d6_spider_mode", {"heavy"}, "heavy")
+        heavyBody = pilot:GetNW2Entity("D6_PilotedSpider")
+        if not check("normal Spider entry preserves the ordinary active weapon chosen by the player",
+            IsValid(selectedWeapon) and selectedWeapon:GetClass() == "weapon_physgun" and pilot:GetActiveWeapon() == selectedWeapon
+            and IsValid(heavyBody) and heavyBody:GetSpiderPilot() == pilot) then finish(); return end
+        phase = "second_heavy_encounter"
+        return
+    elseif phase == "second_heavy_encounter" then
+        if (not IsValid(enemy) or enemy == previousEnemy) and now < deadline then return end
+        if not check("returned heavy receives a fresh opponent", IsValid(enemy) and enemy ~= previousEnemy) then finish(); return end
+        phase, settleUntil = "destroy_pilot", now + 1.0
         lethalDamage(heavyBody, enemy, enemy)
         return
     elseif phase == "destroy_pilot" then
-        local noWing = true
-        for _, support in ipairs(ents.FindByClass("d6_support")) do
-            if support:GetOwner() == pilot then noWing = false end
-        end
-        if now < deadline and (IsValid(heavyBody) or IsValid(enemy) or not noWing) then return end
-        check("destroyed piloted Spider exits cleanly and removes the duel and wing entities",
-            not IsValid(heavyBody) and not IsValid(enemy) and not IsValid(body) and not session and noWing
-            and pilot:Alive() and pilot:GetMoveType() == MOVETYPE_WALK and not pilot:GetNoDraw()
-            and not pilot:IsFlagSet(FL_NOTARGET) and not pilot:GetNWBool("D6On"))
+        if now < deadline and (now < settleUntil or IsValid(heavyBody) or IsValid(enemy) or not walkingWithWing()) then return end
+        check("destroyed piloted Spider clears the duel while its escorts and selected weapon remain with the player",
+            not IsValid(heavyBody) and not IsValid(enemy) and not IsValid(body) and not session and walkingWithWing()
+            and pilot:GetActiveWeapon() == selectedWeapon)
         finish()
         return
     end

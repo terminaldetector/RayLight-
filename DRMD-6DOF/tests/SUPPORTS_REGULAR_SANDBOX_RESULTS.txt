@@ -1,0 +1,31 @@
+Published baseline 5a30b28e8699e5f9ee902cc88799d39753f32b11, private addon mount
+[D6 Published Support] natural nonadmin PlayerSpawn, no settings/weapon controls profile=arena raw=auto admin=false flight=true allowed=true bodies=3 shots=reflector:0,bulwark:0,interceptor:0 weapon=weapon_d6_mg
+[D6 Published Support] stock rear combine disposition=1 hostile=true visible=true
+[D6 Published Support] after stock enemy behind, unchanged view profile=arena raw=auto admin=false flight=true allowed=true bodies=3 shots=reflector:5.9399998672307,bulwark:0,interceptor:6.1199998632073 weapon=weapon_d6_mg
+[D6 Published Support] same walk-capable pilot after normal flight exit profile=arena raw=auto admin=false flight=false allowed=false bodies=0 shots=none,none,none weapon=weapon_d6_mg
+
+Fixed server 8fe4a6e
+version : 2026.04.29/24 10215 insecure
+map     : gm_flatgrass at: 0 x, 0 y, 0 z
+Recording SourceTV demo to spider_sandbox_gm_flatgrass_9PekXk.dem...
+[D6 Regular Sandbox Support QA] PASS | production support manager is loaded
+[D6 Regular Sandbox Support QA] PASS | unprivileged Sandbox pilot joins
+[D6 Regular Sandbox Support QA] PASS | normal unprivileged Sandbox spawn gets its wing in default flight, without mode commands
+[D6 Regular Sandbox Support QA] PASS | open test lane is real flatgrass BSP
+[D6 Regular Sandbox Support QA] PASS | wing settles in the open lane while ordinary physgun is equipped
+[D6 Regular Sandbox Support QA] PASS | actual flight input reaches cruise and the same wing follows | speed=2024.1 SU/s distance=2506.8 SU
+[D6 Regular Sandbox Support QA] PASS | large idle view turns leave the wing orbit continuous | max relative sample step=6.9 SU yaw=167 pitch=-53
+[D6 Regular Sandbox Support QA] PASS | single flight exit keeps the same three live escorts and selected physgun on foot
+[D6 Regular Sandbox Support QA] PASS | ordinary walking input moves the same wing without changing the selected pistol | distance=149.4 SU
+[D6 Regular Sandbox Support QA] PASS | real neutral and hostile stock NPCs and an opaque hull are mounted
+[D6 Regular Sandbox Support QA] PASS | legacy select, activate and recall inputs do not control the wing or consume stock
+[D6 Regular Sandbox Support QA] PASS | covered hostile and neutral stock citizens do not trigger automatic fire
+[D6 Regular Sandbox Support QA] PASS | natural stock Combine behind the unchanged view is hostile and visible
+[D6 Regular Sandbox Support QA] PASS | all three default escorts fire hands-off at a rear threat, including Stvor | rear_hits=8 prism=true interceptor=true stvor=true
+[D6 Regular Sandbox Support QA] PASS | neutral and still-covered NPCs remain unhurt during the rear fight
+[D6 Regular Sandbox Support QA] PASS | escorts autonomously switch to the second stock hostile once cover clears | front_hits=2
+[D6 Regular Sandbox Support QA] PASS | ordinary weapon and support stock stay unchanged throughout hands-off combat | commands=1045 attacks=0
+[D6 Regular Sandbox Support QA] PASS | observer mode releases active support bodies
+[D6 Regular Sandbox Support QA] COMPLETE | 18 checks | 0 failures
+Completed SourceTV demo "spider_sandbox_gm_flatgrass_9PekXk.dem", recording time 16.7
+SourceTV GMODEMO protocol=3 network=24 duration=16.66s ticks=1111 frames=550 size=552129

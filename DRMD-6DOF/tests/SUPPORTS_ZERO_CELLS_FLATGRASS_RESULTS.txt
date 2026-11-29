@@ -10,9 +10,9 @@ map     : gm_flatgrass at: 0 x, 0 y, 0 z
 [D6 Zero Cell Support QA] PASS | bulwark gives no offensive response without an enemy
 [D6 Zero Cell Support QA] PASS | interceptor gives no offensive response without an enemy
 [D6 Zero Cell Support QA] PASS | real off-axis hostile is visible in the support envelope
-[D6 Zero Cell Support QA] PASS | reflector moves and acts against a real visible enemy without activation input | idle=26.2 SU excursion=83.0 SU shots=7 hits=7 states=nil/nil/nil
-[D6 Zero Cell Support QA] PASS | bulwark moves and acts against a real visible enemy without activation input | idle=15.7 SU excursion=76.5 SU shots=6 hits=1 states=true/true/true
-[D6 Zero Cell Support QA] PASS | interceptor moves and acts against a real visible enemy without activation input | idle=136.5 SU excursion=265.8 SU shots=8 hits=8 states=true/true/true
+[D6 Zero Cell Support QA] PASS | reflector moves and acts against a real visible enemy without activation input | idle=166.7 SU excursion=234.8 SU shots=7 hits=7 states=nil/nil/nil
+[D6 Zero Cell Support QA] PASS | bulwark moves and acts against a real visible enemy without activation input | idle=123.4 SU excursion=175.1 SU shots=6 hits=1 states=true/true/true
+[D6 Zero Cell Support QA] PASS | interceptor moves and acts against a real visible enemy without activation input | idle=214.1 SU excursion=325.2 SU shots=8 hits=8 states=true/true/true
 [D6 Zero Cell Support QA] PASS | native pilot joins for loadout 2
 [D6 Zero Cell Support QA] PASS | alternate loadout fits the same slots
 [D6 Zero Cell Support QA] PASS | support stock is exactly 0/6
@@ -21,8 +21,8 @@ map     : gm_flatgrass at: 0 x, 0 y, 0 z
 [D6 Zero Cell Support QA] PASS | missile gives no offensive response without an enemy
 [D6 Zero Cell Support QA] PASS | resonator gives no offensive response without an enemy
 [D6 Zero Cell Support QA] PASS | real off-axis hostile is visible in the support envelope
-[D6 Zero Cell Support QA] PASS | missile moves and acts against a real visible enemy without activation input | idle=16.8 SU excursion=29.7 SU shots=2 hits=2 states=nil/nil/nil
-[D6 Zero Cell Support QA] PASS | resonator moves and acts against a real visible enemy without activation input | idle=53.2 SU excursion=161.6 SU shots=0 hits=1 states=true/true/true
+[D6 Zero Cell Support QA] PASS | missile moves and acts against a real visible enemy without activation input | idle=148.5 SU excursion=208.9 SU shots=2 hits=2 states=nil/nil/nil
+[D6 Zero Cell Support QA] PASS | resonator moves and acts against a real visible enemy without activation input | idle=201.6 SU excursion=407.4 SU shots=0 hits=1 states=true/true/true
 [D6 Zero Cell Support QA] PASS | stock stayed at zero and no ordinary pilot projectile was emitted
 [D6 Zero Cell Support QA] PASS | no command contained an attack button | commands=1411 attacks=0
 [D6 Zero Cell Support QA] COMPLETE | 25 checks | 0 failures
