@@ -1,0 +1,73 @@
+name: Package Hopper V1 for release
+on:
+  push:
+    branches: ['publish/abaddon-hopper-2026-11-29']
+
+permissions: {}
+concurrency:
+  group: abaddon-hopper-2026-11-29-release
+  cancel-in-progress: false
+
+jobs:
+  package:
+    if: github.repository == 'terminaldetector/RayLight-'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      actions: read
+    env:
+      REVISION: 3ed5e0cad10e6d77839e022501ce04290f45c156
+      RELEASE_ID: '462445824'
+      RELEASE_TAG: abaddon-2026-11-29-hopper
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 3ed5e0cad10e6d77839e022501ce04290f45c156
+          path: source
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - name: Fetch the tested Windows launcher and native SDK build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/inputs" "$RUNNER_TEMP/release"
+          cd "$RUNNER_TEMP/inputs"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15316462654/zip" > launcher.zip
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15316901395/zip" > Abaddon-Native-FlightLab-Win32.zip
+          sha256sum --check <<'SUMS'
+          1abee39e09bb5ac36c2cbbe8ba0092b270044a16252bc61e070368eeb73ad983  launcher.zip
+          4d18814ebfaaabb198385a8338706ea29d3d9a989199c58b7fe7bfbb6a28e88d  Abaddon-Native-FlightLab-Win32.zip
+          SUMS
+          unzip -j launcher.zip AbaddonLauncher.exe
+      - name: Package and compare every file to the installation-tested copy
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/release"
+          input="$RUNNER_TEMP/inputs"
+          test "$(git -C source rev-parse HEAD)" = "$REVISION"
+          python3 source/DRMD-6DOF/tools/package_windows.py --out "$out" --launcher-exe "$input/AbaddonLauncher.exe" --native-archive "$input/Abaddon-Native-FlightLab-Win32.zip"
+          git -C source archive --format=zip --prefix=descent_scanner/ -o "$out/Abaddon-Hopper-V1-GMod.zip" HEAD:DRMD-6DOF/descent_scanner
+          cp "$input/Abaddon-Native-FlightLab-Win32.zip" source/DRMD-6DOF/captures/hopper_v1_flatgrass.dem source/DRMD-6DOF/tests/HOPPER_FLATGRASS_RESULTS.txt "$out/"
+          python3 .github/releases/verify_hopper_assets.py "$out"
+      - name: Upload the verified assets to the pinned draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/release"
+          gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" | jq -e --arg tag "$RELEASE_TAG" --arg rev "$REVISION" '.draft and .tag_name == $tag and .target_commitish == $rev and (.assets | length == 0)'
+          mapfile -t files < <(sed 's/^[^ ]*  //' SHA256SUMS.txt)
+          files+=(SHA256SUMS.txt)
+          gh release upload "$RELEASE_TAG" -R "$GITHUB_REPOSITORY" "${files[@]}"
+          gh api "repos/$GITHUB_REPOSITORY/releases/$RELEASE_ID" | jq -r '.assets[] | (.digest | sub("^sha256:";"")) + "  " + .name' > "$RUNNER_TEMP/remote.sha256"
+          test "$(wc -l < "$RUNNER_TEMP/remote.sha256")" -eq "${#files[@]}"
+          sha256sum --check "$RUNNER_TEMP/remote.sha256"
+          cat "$RUNNER_TEMP/remote.sha256" >> "$GITHUB_STEP_SUMMARY"
