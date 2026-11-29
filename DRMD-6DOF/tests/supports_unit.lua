@@ -133,19 +133,20 @@ D6_Wep={AimAng=function(ply) return ply.D6Ang end,MuzzleFX=function() end,
         shot.expires=now+config.life
         return shot
     end,
-    DirectDamage=function(owner,inflictor,target,amount) damages[#damages+1]={owner=owner,target=target,amount=amount} end}
+    DirectDamage=function(owner,inflictor,target,amount) damages[#damages+1]={owner=owner,inflictor=inflictor,target=target,amount=amount} end}
 dofile(root.."d6_supports.lua")
 local S=D6_Supports
 local function count(ply)
     local n=0;for _,e in ipairs(objects) do if e.valid and e.class=="d6_support" and e.owner==ply then n=n+1 end end;return n
 end
-local function advance(ply,seconds)
+local function advance(ply,seconds,automatic)
     for _=1,math.ceil(seconds/0.05) do
         now=now+0.05
         for _,ent in ipairs(objects) do
             if ent.expires and now>=ent.expires then ent:Remove() end
         end
         S.Step(ply,0.05)
+        if automatic then S.StepAutonomy(ply,now) end
     end
 end
 local function ready(ply,slot)
@@ -449,4 +450,83 @@ check("cleanup never removes another player's formation",count(p2)==3)
 p2.flight=false;S.Step(p2,0.05)
 check("leaving flight removes companion entities",count(p2)==0)
 check("non-flight player cannot activate support",not S.Activate(p2,1))
+
+local escort=pilot()
+escort.energy=27
+for slot=1,3 do escort:SetNW2Float("D6_SupportReady"..slot,math.huge) end
+S.Ensure(escort)
+local escortPrism,escortGuard,escortFang=S.GetEntity(escort,1),S.GetEntity(escort,2),S.GetEntity(escort,3)
+local positions={escortPrism:GetPos(),escortGuard:GetPos(),escortFang:GetPos()}
+local dummy=enemy(470,0,0);dummy.hp=8000
+foe.hp=0
+wallX=312
+local firstAutoShot=#shots+1
+advance(escort,1.5,true)
+check("docked Prizma, Stvor and Klyck weave under their own policy",
+    positions[1]:DistToSqr(escortPrism:GetPos())>9 and positions[2]:DistToSqr(escortGuard:GetPos())>9
+    and positions[3]:DistToSqr(escortFang:GetPos())>9)
+check("no support attacks a hostile target through world cover",#shots==firstAutoShot-1)
+wallX=nil
+advance(escort,2.9,true)
+local function shotsBy(support,start)
+    local n=0
+    for i=start,#shots do
+        if shots[i].sourceSupport==support and shots[i].owner==escort then n=n+1 end
+    end
+    return n
+end
+check("Prizma fires automatically at zero cells with paid cooldown locked",shotsBy(escortPrism,firstAutoShot)>0)
+check("Stvor launches a single autonomous volley and returns with zero cells",
+    shotsBy(escortGuard,firstAutoShot)==6 and S.GetState(escort,2)=="docked")
+check("Klyck autonomously acquires, attacks four times, and returns with zero cells",
+    shotsBy(escortFang,firstAutoShot)==4 and S.GetState(escort,3)=="docked")
+check("automatic cycles leave enhancement reserve and pilot energy untouched",escort:GetAmmoCount(S.Ammo)==0 and escort.energy==27)
+
+check("alternative loadout can equip the missile and resonator after return",
+    S.Assign(escort,2,"missile") and S.Assign(escort,3,"resonator"))
+local escortMissile,escortResonator=S.GetEntity(escort,2),S.GetEntity(escort,3)
+local missileStart,resonatorStart=escortMissile:GetPos(),escortResonator:GetPos()
+firstAutoShot=#shots+1
+local firstAutoDamage=#damages+1
+advance(escort,0.65,true)
+check("docked Kasseta and Resonator also weave around their lane",
+    missileStart:DistToSqr(escortMissile:GetPos())>9 and resonatorStart:DistToSqr(escortResonator:GetPos())>9)
+advance(escort,2.1,true)
+check("Kasseta acquires and fires a single rocket while tethered to a zero-cell pilot",
+    shotsBy(escortMissile,firstAutoShot)==1 and S.GetState(escort,2)=="docked")
+check("Resonator autonomously deploys, damages a visible hostile, and returns",
+    #damages==firstAutoDamage and damages[#damages].owner==escort and damages[#damages].target==dummy
+    and damages[#damages].inflictor==escortResonator and S.GetState(escort,3)=="docked")
+check("alternative loadout does not debit the optional stock",escort:GetAmmoCount(S.Ammo)==0 and escort.energy==27)
+
+local spider=entity("d6_spider_turret")
+spider:SetPos(Vector(2000,250,40))
+spider:SetAngles(Angle(0,90,0))
+function spider:GetSpiderPilot() return escort end
+function spider:GetSurfaceForward() return Vector() end
+function spider:GetSurfaceNormal() return Vector() end
+escort.flight=false
+escort:SetNW2Entity("D6_PilotedSpider",spider)
+S.Cleanup(escort);S.Ensure(escort)
+local anchored=S.GetEntity(escort,1)
+check("supports escort the piloted spider surface instead of the hidden pilot",
+    S.CanUse(escort) and same((S.Anchor(escort)),Vector(2000,250,98))
+    and anchored:GetPos():DistToSqr(spider:GetPos())<200^2 and not S.IsHostile(escort,spider))
+ready(escort,1)
+enemy(2000,600,98)
+local socketAtSpider=S.Socket(anchored,1)
+local spiderFrom,spiderTo=socketAtSpider-Vector(0,90,0),socketAtSpider+Vector(0,90,0)
+local spiderShot=projectile(spider,"energy","d6_spider_turret")
+spiderShot.D6_SpiderPilot=escort
+local contacted=S.TraceProjectile(spiderShot,spiderFrom,spiderTo,3,1)
+check("Prizma treats the occupied Spider's energy projectile as its pilot's own shot",
+    contacted and contacted.support==anchored
+    and S.HandleProjectile(spiderShot,contacted,Vector(0,1600,0)).kind=="redirect")
+local foreignSpiderShot=projectile(spider,"energy","d6_spider_turret")
+foreignSpiderShot.D6_SpiderPilot=p
+check("a mismatched Spider pilot cannot redirect using another escort",
+    not S.TraceProjectile(foreignSpiderShot,spiderFrom,spiderTo,3,1))
+escort:SetNW2Entity("D6_PilotedSpider",nil)
+S.Step(escort,0.05)
+check("releasing the spider clears the escort if scanner flight is off",count(escort)==0)
 print(string.format("\n%d support contract checks passed; live GMod verification remains required.",passed))

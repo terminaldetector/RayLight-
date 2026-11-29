@@ -5,19 +5,24 @@ S.MaxActive, S.Ammo, S.MaxAmmo = 3, "d6_support_cell", 6
 S.Defaults = {"reflector", "bulwark", "interceptor"}
 S.Order = {
     {id="reflector", name="Призма", mesh="support_reflector", model="models/drmd/support_reflector.mdl", color=Color(108,207,222),
-        description="Перенаправляет ваши выстрелы, от тяжёлого заряда сам даёт очередь. По команде выносится вперёд.",
+        role="Отражение и огонь",
+        description="Плавает рядом, стреляет по видимой угрозе и перенаправляет ваши выстрелы. Тяжёлый заряд усиливает очередь.",
         energy=10, cooldown=7, duration=6, ports={{16,0,0}}},
     {id="bulwark", name="Створ", mesh="support_bulwark", color=Color(131,181,217),
-        description="Перехватывает выстрелы спереди за энергию. По команде или от своего тяжёлого попадания в верх створок вылетает, стреляет веером и возвращается.",
+        role="Фронтальный щит",
+        description="Прикрывает спереди. Сам выходит на фронтальную угрозу, стреляет веером и возвращается к защите.",
         energy=14, cooldown=9, duration=3.5, ports={{18,-10,-6},{18,10,-6},{18,-10,6},{18,10,6}}},
     {id="interceptor", name="Клык", mesh="support_interceptor", color=Color(196,191,142),
-        description="Кружит рядом. По команде самостоятельно ищет врага, стреляет до четырёх раз и возвращается.",
+        role="Перехват",
+        description="Кружит рядом, сам находит врага, выходит на перехват и возвращается после очереди.",
         energy=14, cooldown=8, duration=4, ports={{24,-5,0},{24,5,0}}},
     {id="missile", name="Кассета", mesh="support_missile", color=Color(216,158,104),
-        description="У корпуса запускает самонаводящуюся ракету при обычном огне или по команде, если видит цель.",
+        role="Управляемая ракета",
+        description="Сопровождает пилота, сам захватывает видимого врага и пускает управляемую ракету.",
         energy=16, cooldown=8, ports={{20,-7,-5},{20,7,-5},{20,-7,5},{20,7,5}}},
     {id="resonator", name="Резонатор", mesh="support_resonator", color=Color(160,202,178),
-        description="Плавает рядом или выносится по команде. Свой рейл или тяжёлый снаряд подрывает модуль.",
+        role="Ближний подрыв",
+        description="Вылетает к близкой угрозе и подрывается в радиусе действия. Свой рейл или тяжёлый заряд также активирует его.",
         energy=18, cooldown=12, duration=12, ports={{14,0,0}}},
 }
 S.Definitions = {}
@@ -28,9 +33,14 @@ local function slotNumber(value)
     if n and n >= 1 and n <= S.MaxActive and n == math.floor(n) then return n end
 end
 
+local function pilotedSpider(ply)
+    local spider=ply:GetNW2Entity("D6_PilotedSpider")
+    if IsValid(spider) and spider.GetSpiderPilot and spider:GetSpiderPilot()==ply then return spider end
+end
+
 function S.CanUse(ply)
-    return IsValid(ply) and ply:IsPlayer() and ply:Alive()
-        and ply:GetNWBool("D6On", false) and not ply:InVehicle()
+    return IsValid(ply) and ply:IsPlayer() and ply:Alive() and not ply:InVehicle()
+        and (ply:GetNWBool("D6On", false) or IsValid(pilotedSpider(ply)))
 end
 
 function S.CanRefillInArena(ply)
@@ -81,30 +91,62 @@ local homes = {{8,-58,-18},{-8,0,50},{8,58,-18}}
 local prismFire = {range=1250, leash=1450, duration=8.5, capacity=16, cadence=1/15, search=0.18, damage=4}
 local guard = {offset=72, energy=4, cooldown=0.65}
 local intercept = {range=1400, leash=1600, shots=4, cadence=0.16, search=0.2, sightGrace=0.28}
+local autonomy = {
+    reflector={range=1050, delay=0.10, cooldown=1.05},
+    bulwark={range=800, delay=0.65, cooldown=6.5},
+    interceptor={range=1050, delay=0.25, cooldown=5.8},
+    missile={range=1050, delay=0.45, cooldown=5.4},
+    resonator={range=590, delay=0.35, cooldown=7.5},
+}
 
 local function record(ply)
     if not records[ply] then records[ply] = {entities={}} end
     return records[ply]
 end
 
+function S.Anchor(ply)
+    local spider=pilotedSpider(ply)
+    if spider then
+        local angle=spider:GetAngles()
+        local normal=spider:GetSurfaceNormal()
+        local forward=spider:GetSurfaceForward()
+        if normal:LengthSqr()>0.5 and forward:LengthSqr()>0.5 then
+            angle=forward:AngleEx(normal)
+        else
+            normal=angle:Up()
+        end
+        return spider:GetPos()+normal*58,angle
+    end
+    return ply:GetShootPos(),D6_Wep.AimAng(ply)
+end
+
+local function anchorPosition(ply)
+    return (S.Anchor(ply))
+end
+
 local function aim(ply)
-    return D6_Wep.AimAng(ply)
+    local _, angle=S.Anchor(ply)
+    return angle
 end
 
 function S.Home(ply, slot, kind)
-    local a, p = aim(ply), homes[slot]
+    local pos,a=S.Anchor(ply)
+    local p=homes[slot]
     kind = kind or S.GetLoadout(ply)[slot]
     if kind == "bulwark" then
-        return ply:GetShootPos()+a:Forward()*guard.offset
+        return pos+a:Forward()*guard.offset
     elseif kind == "reflector" or kind == "resonator" then
-        local forward = kind == "reflector" and 100 or 162
-        return ply:GetShootPos()+a:Forward()*forward-a:Up()*8
+        local forward = kind == "reflector" and 119 or 176
+        return pos+a:Forward()*forward-a:Up()*8
     end
-    return ply:GetShootPos()+a:Forward()*p[1]+a:Right()*p[2]+a:Up()*p[3]
+    local forward=kind=="missile" and -38 or p[1]
+    return pos+a:Forward()*forward+a:Right()*p[2]+a:Up()*p[3]
 end
 
 local function filterFor(ply)
     local filter = {ply}
+    local spider=pilotedSpider(ply)
+    if spider then filter[#filter+1]=spider end
     local rec = records[ply]
     if rec then for _, ent in pairs(rec.entities) do if IsValid(ent) then filter[#filter+1]=ent end end end
     return filter
@@ -112,7 +154,7 @@ end
 
 -- Return a reachable point, never a point on the far side of a wall.
 function S.SafePoint(ply, wanted, start)
-    local tr = util.TraceHull({start=start or ply:GetShootPos(), endpos=wanted,
+    local tr = util.TraceHull({start=start or anchorPosition(ply), endpos=wanted,
         mins=-bounds, maxs=bounds, mask=MASK_SOLID, filter=filterFor(ply)})
     if tr.StartSolid or not util.IsInWorld(tr.HitPos) then return end
     return tr.Hit and tr.HitPos+tr.HitNormal*2 or tr.HitPos
@@ -129,6 +171,21 @@ end
 
 local function running(ent)
     return ent.D6_SupportMode ~= "docked" or (ent.D6_Prism and CurTime()<(ent.D6_SupportUntil or 0))
+end
+
+local function autoReady(ply,kind)
+    return (ply.D6_SupportAutoReady and ply.D6_SupportAutoReady[kind]) or 0
+end
+
+local function delayAuto(ply,kind,untilTime)
+    ply.D6_SupportAutoReady=ply.D6_SupportAutoReady or {}
+    ply.D6_SupportAutoReady[kind]=math.max(autoReady(ply,kind),untilTime)
+end
+
+local function setAutoState(ent,state)
+    if ent.D6_SupportAutoState==state then return end
+    ent.D6_SupportAutoState=state
+    ent:SetNWString("D6_SupportAI",state)
 end
 
 function S.GrantInitial(ply, all)
@@ -163,6 +220,7 @@ function S.Ensure(ply)
                 ent = ents.Create("d6_support")
                 if IsValid(ent) then
                     ent.D6_SupportKind, ent.D6_SupportSlot = loadout[slot], slot
+                    ent.D6_AutoNextSeek=CurTime()+0.55+slot*0.14
                     ent.D6_WeaponClass = "d6_support"
                     ent:SetOwner(ply)
                     ent:SetPos(pos)
@@ -230,6 +288,10 @@ function S.Recall(ply, slot)
             if IsValid(ent) and ent:GetOwner() == ply then
                 ent.D6_SupportUntil, ent.D6_SupportRemaining, ent.D6_SupportTarget = 0,0,nil
                 ent.D6_Interceptor=nil
+                ent.D6_SupportAutoCycle,ent.D6_SupportAutoThreat=nil,nil
+                ent.D6_AutoTarget,ent.D6_AutoTargetSince=nil,nil
+                delayAuto(ply,ent.D6_SupportKind,CurTime()+1.2)
+                setAutoState(ent,"escort")
                 if ent.D6_Prism then
                     ent.D6_Prism=nil
                     setPrismCombat(ent,"idle")
@@ -247,6 +309,7 @@ end
 
 function S.IsHostile(ply, target)
     if not IsValid(target) or target == ply or target:Health() <= 0 then return false end
+    if target:IsPlayer() or (target.GetSpiderPilot and IsValid(target:GetSpiderPilot())) then return false end
     -- Hopper acquires all active pilots through its own FSM, without an NPC relationship schedule.
     if target:GetClass() == "d6_hopper" then return true end
     if target:IsNPC() then
@@ -281,10 +344,11 @@ function S.Visible(ply, from, target, support)
     return not tr.StartSolid and (not tr.Hit or tr.Entity == target)
 end
 
-function S.FindTarget(ply, from, range, support, forward, leash)
+function S.FindTarget(ply, from, range, support, forward, leash, cone)
     local best, score = nil, math.huge
     if forward == nil then forward = aim(ply):Forward() end
-    local ownerFrom = leash and ply:GetShootPos()
+    local ownerFrom = leash and anchorPosition(ply)
+    cone=cone or -0.15
     for _, target in ipairs(ents.FindInSphere(from, range)) do
         if S.IsHostile(ply,target) then
             local center = target:WorldSpaceCenter()
@@ -292,7 +356,7 @@ function S.FindTarget(ply, from, range, support, forward, leash)
             local facing = forward and delta:GetNormalized():Dot(forward) or 1
             local distance = delta:LengthSqr()
             local value = distance+(1-facing)*range*range*0.3
-            if distance<=range^2 and facing > -0.15 and value < score and (not leash or center:DistToSqr(ownerFrom)<=leash^2)
+            if distance<=range^2 and facing > cone and value < score and (not leash or center:DistToSqr(ownerFrom)<=leash^2)
                 and S.Visible(ply,from,target,support) then
                 best, score = target, value
             end
@@ -337,7 +401,7 @@ local function fire(ent, direction, port, missile, damage)
             return LerpVector(math.min(dt*2.4,1),velocity:GetNormalized(),desired):GetNormalized()*velocity:Length()
         end or nil,
         onHit=function(projectile,victim,pos,normal)
-            if not victim or not IsValid(ply) then return end
+            if not victim or not S.CanUse(ply) or not IsValid(ent) then return end
             local dtype=missile and DMG_BLAST or DMG_BULLET
             if S.IsHostile(ply,victim) then
                 D6_Wep.DirectDamage(ply,projectile,victim,damage or (missile and 65 or 13),dtype,direction*900)
@@ -359,10 +423,10 @@ local function fire(ent, direction, port, missile, damage)
     return shot
 end
 
-local function launchMissile(ply,ent,slot)
+local function launchMissile(ply,ent,slot,autoTarget)
     local def = S.Definitions.missile
     local origin = ent:GetPos()
-    local target = S.FindTarget(ply,origin,1400,ent)
+    local target = autoTarget or S.FindTarget(ply,origin,1400,ent)
     if not IsValid(target) then return false,"target" end
     local center = target:WorldSpaceCenter()
     local angle = (center-origin):Angle()
@@ -371,21 +435,26 @@ local function launchMissile(ply,ent,slot)
     if not muzzleClear(ply,origin,muzzle) or not S.Visible(ply,muzzle,target,ent) then return false,"blocked" end
     local previousReady=ply:GetNW2Float("D6_SupportReady"..slot,0)
     local previousAngles=ent:GetAngles()
-    local paid, reason = pay(ply,slot,def)
-    if not paid then return false,reason end
+    if not autoTarget then
+        local paid, reason = pay(ply,slot,def)
+        if not paid then return false,reason end
+    end
     ent.D6_SupportTarget=target
     ent:SetAngles(angle)
-    local fired=fire(ent,(center-muzzle):GetNormalized(),port,true)
+    local fired=fire(ent,(center-muzzle):GetNormalized(),port,true,autoTarget and 40 or nil)
     ent.D6_SupportTarget=nil
     if not fired then
-        D6_Energy.Add(ply,def.energy)
-        if ply:GetAmmoCount(S.Ammo)<S.MaxAmmo then ply:GiveAmmo(1,S.Ammo,true) end
-        ply:SetNW2Float("D6_SupportReady"..slot,previousReady)
+        if not autoTarget then
+            D6_Energy.Add(ply,def.energy)
+            if ply:GetAmmoCount(S.Ammo)<S.MaxAmmo then ply:GiveAmmo(1,S.Ammo,true) end
+            ply:SetNW2Float("D6_SupportReady"..slot,previousReady)
+        end
         ent:SetAngles(previousAngles)
         return false,"spawn"
     end
     ent.D6_SupportPort=port
-    ent.D6_SupportMissileAimUntil=CurTime()+0.15
+    ent.D6_SupportAimUntil=CurTime()+0.15
+    delayAuto(ply,def.id,CurTime()+autonomy.missile.cooldown)
     return true
 end
 
@@ -403,30 +472,23 @@ function S.OnPrimaryShot(ply)
     end
 end
 
-function S.Activate(ply, slot)
-    if not S.CanUse(ply) then return false,"invalid" end
-    slot = slotNumber(slot or ply:GetNW2Int("D6_SupportSelected",1))
-    if not slot then return false,"invalid" end
-    S.Ensure(ply)
-    local ent = S.GetEntity(ply,slot)
-    if not IsValid(ent) then return false,"blocked" end
-    if running(ent) then return S.Recall(ply,slot) end
+local function deploySupport(ply,ent,a,range,autoTarget)
     local def = S.Definitions[ent.D6_SupportKind]
-    if def.id == "missile" then return launchMissile(ply,ent,slot) end
-
-    local a = aim(ply)
-    local range = def.id == "resonator" and 320 or def.id == "bulwark" and 150 or 220
-    local goal = S.SafePoint(ply,ply:GetShootPos()+a:Forward()*range,ent:GetPos())
+    local ownerFrom=anchorPosition(ply)
+    local goal = S.SafePoint(ply,ownerFrom+a:Forward()*range,ent:GetPos())
     if not goal or goal:DistToSqr(ent:GetPos()) < 32^2 then return false,"blocked" end
-    local paid, reason = pay(ply,slot,def)
-    if not paid then return false,reason end
+    if not autoTarget then
+        local paid, reason = pay(ply,ent.D6_SupportSlot,def)
+        if not paid then return false,reason end
+    end
     local now = CurTime()
     ent.D6_SupportGoal = goal
     ent.D6_SupportBasis = Angle(a.p,a.y,a.r)
+    ent.D6_SupportAutoCycle,ent.D6_SupportAutoThreat=autoTarget~=nil,autoTarget
     ent:SetAngles(ent.D6_SupportBasis)
-    ent.D6_SupportUntil = now+def.duration
+    ent.D6_SupportUntil = now+(autoTarget and def.id=="resonator" and 2.8 or def.duration)
     if def.id == "reflector" then
-        ent.D6_Prism={originOffset=goal-ply:GetShootPos(), since=now}
+        ent.D6_Prism={originOffset=goal-ownerFrom, since=now}
         ent.D6_SupportRemaining=4
     elseif def.id == "interceptor" then
         ent.D6_Interceptor={nextSeek=now, locks=0}
@@ -435,6 +497,22 @@ function S.Activate(ply, slot)
     ent:SetNWFloat("D6_SupportPower",1)
     setState(ent,"deploying")
     return true
+end
+
+function S.Activate(ply, slot)
+    if not S.CanUse(ply) then return false,"invalid" end
+    slot = slotNumber(slot or ply:GetNW2Int("D6_SupportSelected",1))
+    if not slot then return false,"invalid" end
+    S.Ensure(ply)
+    local ent = S.GetEntity(ply,slot)
+    if not IsValid(ent) then return false,"blocked" end
+    if running(ent) then return S.Recall(ply,slot) end
+    local kind=ent.D6_SupportKind
+    if kind == "missile" then return launchMissile(ply,ent,slot) end
+    local range = kind == "resonator" and 320 or kind == "bulwark" and 150 or 220
+    local ok,reason=deploySupport(ply,ent,aim(ply),range)
+    if ok then delayAuto(ply,kind,CurTime()+autonomy[kind].cooldown) end
+    return ok,reason
 end
 
 -- The analytic intersections also work in the Lua contract test, without an engine trace substitute.
@@ -486,12 +564,14 @@ local function dockedGuard(ent,ply)
 end
 
 local function ownRound(projectile,ply)
-    return projectile:GetOwner() == ply and not projectile.D6_SupportReflected
+    local owner=projectile:GetOwner()
+    local own=owner==ply or (projectile.D6_SpiderPilot==ply and IsValid(owner) and owner==pilotedSpider(ply))
+    return own and not projectile.D6_SupportReflected
         and not projectile.D6_SupportShot and not IsValid(projectile.D6_SourceSupport)
 end
 
 local function companionClose(ent,ply)
-    return ent.D6_SupportMode == "docked" and ent:GetPos():DistToSqr(ply:GetShootPos()) <= 250^2
+    return ent.D6_SupportMode == "docked" and ent:GetPos():DistToSqr(anchorPosition(ply)) <= 250^2
 end
 
 local function bulwarkContact(ent,projectile,ply)
@@ -586,18 +666,84 @@ local function detonate(ent)
     local ply,pos=ent:GetOwner(),ent:GetPos()
     if not S.CanUse(ply) or not resonatorReady(ent,ply) then return false end
     if ent.D6_SupportMode=="docked" and not pay(ply,ent.D6_SupportSlot,S.Definitions.resonator) then return false end
+    local automatic=ent.D6_SupportAutoCycle
     -- Start recovery before damage so a chain callback cannot trigger again.
     S.Recall(ply,ent.D6_SupportSlot)
+    ent:SetNWFloat("D6_SupportHitAt",CurTime())
     for _,target in ipairs(ents.FindInSphere(pos,280)) do
         if S.Visible(ply,pos,target,ent) then
             local toward=target:WorldSpaceCenter()-pos
-            local damage=150+100*math.max(0,1-toward:Length()/280)
-            D6_Wep.DirectDamage(ply,ent,target,damage,DMG_BLAST,toward:GetNormalized()*2600)
+            local distance=toward:Length()
+            if distance<=280 then
+                local strength=1-distance/280
+                local damage=automatic and (65+45*strength) or (150+100*strength)
+                D6_Wep.DirectDamage(ply,ent,target,damage,DMG_BLAST,toward:GetNormalized()*2600)
+            end
         end
     end
     D6_Wep.MuzzleFX(pos,ent:GetAngles():Forward(),"exotic")
     ent:EmitSound("weapons/physcannon/energy_sing_explosion2.wav",78,110)
     return true
+end
+
+local function aimedBolt(ent,ply,target,port,damage)
+    local center=target:WorldSpaceCenter()
+    local origin=ent:GetPos()
+    local angle=(center-origin):Angle()
+    local muzzle=S.SocketAt(S.Definitions[ent.D6_SupportKind],origin,angle,port)
+    if not S.Visible(ply,muzzle,target,ent) then return false end
+    ent:SetAngles(angle)
+    return fire(ent,(center-muzzle):GetNormalized(),port,false,damage)
+end
+
+local function autoTarget(ent,ply,now,kind,policy)
+    if now>=(ent.D6_AutoNextSeek or 0) then
+        ent.D6_AutoNextSeek=now+0.24
+        local forward=kind=="bulwark" and aim(ply):Forward() or false
+        local target=S.FindTarget(ply,ent:GetPos(),policy.range,ent,forward,policy.range,0.32)
+        if target~=ent.D6_AutoTarget then
+            ent.D6_AutoTarget,ent.D6_AutoTargetSince=target,now
+        end
+    end
+    return ent.D6_AutoTarget
+end
+
+function S.StepAutonomy(ply,now)
+    local rec=records[ply]
+    if not rec or not S.CanUse(ply) then return end
+    now=now or CurTime()
+    for slot,ent in pairs(rec.entities) do
+        if IsValid(ent) and not running(ent) and companionClose(ent,ply) then
+            local kind=ent.D6_SupportKind
+            local policy=autonomy[kind]
+            local target=now>=autoReady(ply,kind) and autoTarget(ent,ply,now,kind,policy)
+            if not IsValid(target) then
+                ent.D6_AutoTarget,ent.D6_AutoTargetSince=nil,nil
+                setAutoState(ent,"escort")
+            else
+                setAutoState(ent,"lock")
+                local delta=target:WorldSpaceCenter()-anchorPosition(ply)
+                if now-ent.D6_AutoTargetSince>=policy.delay and delta:LengthSqr()<=policy.range^2
+                    and (kind~="bulwark" or delta:GetNormalized():Dot(aim(ply):Forward())>0.32)
+                    and S.Visible(ply,ent:GetPos(),target,ent) then
+                    local success
+                    if kind=="reflector" then
+                        success=aimedBolt(ent,ply,target,1,prismFire.damage)
+                        if success then ent.D6_SupportAimUntil=now+0.15 end
+                    elseif kind=="missile" then
+                        success=launchMissile(ply,ent,slot,target)
+                    else
+                        local range=kind=="resonator" and math.Clamp(delta:Length()-90,225,320)
+                            or kind=="bulwark" and 150 or 220
+                        success=deploySupport(ply,ent,delta:Angle(),range,target)
+                    end
+                    delayAuto(ply,kind,now+(success and policy.cooldown or 0.65))
+                    ent.D6_AutoTarget,ent.D6_AutoTargetSince=nil,nil
+                    setAutoState(ent,success and "committed" or "escort")
+                end
+            end
+        end
+    end
 end
 
 function S.HandleProjectile(projectile,hit,velocity)
@@ -665,11 +811,11 @@ local function prismPosition(ent,ply,state,home,now)
     -- translation and drifts only within the size of its receiving aperture.
     local prism=ent.D6_Prism
     local t=(now-prism.since)*2.5
-    return ply:GetShootPos()+prism.originOffset+basis:Right()*(8*math.sin(t))+basis:Up()*(5*math.sin(t*0.7))
+    return anchorPosition(ply)+prism.originOffset+basis:Right()*(8*math.sin(t))+basis:Up()*(5*math.sin(t*0.7))
 end
 
 local function prismTarget(ent,ply,prism,from,now)
-    local ownerFrom=ply:GetShootPos()
+    local ownerFrom=anchorPosition(ply)
     if now>=prism.nextSeek then
         local targets={}
         for _,target in ipairs(ents.FindInSphere(from,prismFire.range)) do
@@ -719,7 +865,7 @@ local function interceptorTarget(ent,ply,now)
     local target = ent.D6_SupportTarget
     if S.IsHostile(ply,target) then
         local center = target:WorldSpaceCenter()
-        if center:DistToSqr(ply:GetShootPos())<=intercept.leash^2
+        if center:DistToSqr(anchorPosition(ply))<=intercept.leash^2
             and center:DistToSqr(from)<=intercept.range^2 then
             if S.Visible(ply,from,target,ent) then
                 pursuit.lastSeen=now
@@ -801,6 +947,7 @@ function S.Step(ply,dt)
     if not S.CanUse(ply) then S.Cleanup(ply); return end
     local rec=record(ply)
     local now=CurTime()
+    local ownerFrom=anchorPosition(ply)
     for slot,ent in pairs(rec.entities) do
         if IsValid(ent) then
             local state,kind=ent.D6_SupportMode,ent.D6_SupportKind
@@ -816,16 +963,22 @@ function S.Step(ply,dt)
                 wanted=prismPosition(ent,ply,state,home,now) or wanted
             elseif state=="docked" and kind=="interceptor" then
                 local a,t=aim(ply),now*2+slot*math.pi*2/3
-                wanted=ply:GetShootPos()+a:Forward()*32+a:Right()*(76*math.cos(t))+a:Up()*(48*math.sin(t))
+                wanted=ownerFrom+a:Forward()*23+a:Right()*(76*math.cos(t))+a:Up()*(48*math.sin(t))
             elseif state=="docked" and kind=="resonator" then
                 local a,t=aim(ply),now*1.35
-                wanted=home+a:Right()*(42*math.cos(t))+a:Up()*(9*math.sin(t))
+                wanted=home+a:Forward()*(5*math.sin(t))+a:Right()*(42*math.cos(t))+a:Up()*(14*math.sin(t))
+            elseif state=="docked" and kind=="bulwark" then
+                local a,t=aim(ply),now*1.6
+                wanted=home+a:Right()*(10*math.sin(t))+a:Up()*(6*math.cos(t))
+            elseif state=="docked" and kind=="missile" then
+                local a,t=aim(ply),now*1.1+slot*math.pi*2/3
+                wanted=home+a:Forward()*(7*math.cos(t))+a:Right()*(18*math.cos(t))+a:Up()*(12*math.sin(t))
             elseif state=="active" and kind=="interceptor" then
                 target=interceptorTarget(ent,ply,now)
                 if ent.D6_SupportMode=="returning" then
                     state,wanted="returning",home
                 elseif IsValid(target) then
-                    local away=(ply:GetShootPos()-target:WorldSpaceCenter()):GetNormalized()
+                    local away=(ownerFrom-target:WorldSpaceCenter()):GetNormalized()
                     wanted=target:WorldSpaceCenter()+away*190
                 else
                     wanted=ent:GetPos()
@@ -848,23 +1001,30 @@ function S.Step(ply,dt)
             if prism and prism.chargeUntil then
                 stepPrism(ent,ply,now)
             elseif state=="docked" or state=="returning" then
-                if now>=(ent.D6_SupportMissileAimUntil or 0) then ent:SetAngles(aim(ply)) end
+                if now>=(ent.D6_SupportAimUntil or 0) then ent:SetAngles(aim(ply)) end
             elseif kind=="bulwark" and armed(ent) then
                 if now>=(ent.D6_SupportNextShot or 0) then
                     local a=ent.D6_SupportBasis
                     local dirs={a:Forward(),a:Right(),-a:Forward(),-a:Right(),a:Up(),-a:Up()}
                     local index=(ent.D6_SupportShots or 0)+1
                     if index<=#dirs then
-                        ent:SetAngles(dirs[index]:Angle())
-                        fire(ent,dirs[index],(index-1)%4+1,false)
+                        local port=(index-1)%4+1
+                        local threat=ent.D6_SupportAutoThreat
+                        if index~=1 or not IsValid(threat) or not aimedBolt(ent,ply,threat,port) then
+                            ent:SetAngles(dirs[index]:Angle())
+                            fire(ent,dirs[index],port,false)
+                        end
                         ent.D6_SupportShots=index
                         ent.D6_SupportNextShot=now+0.12
                     else S.Recall(ply,slot) end
                 end
             elseif kind=="interceptor" and IsValid(target) and armed(ent) then
                 fireInterceptor(ent,ply,target,now)
+            elseif kind=="resonator" and ent.D6_SupportAutoCycle and armed(ent) and now>=ent.D6_SupportNextShot then
+                ent.D6_SupportNextShot=now+0.18
+                if S.FindTarget(ply,ent:GetPos(),280,ent,false) then detonate(ent) end
             end
-            if ent:GetPos():DistToSqr(ply:GetShootPos())>2000^2
+            if ent:GetPos():DistToSqr(ownerFrom)>2000^2
                 or (state=="returning" and not arrived and CurTime()>=(ent.D6_SupportReturnBy or math.huge)) then
                 -- Retire a lost body; the next one is cold, never an active teleport.
                 ent:Remove(); rec.entities[slot]=nil; rec.retryAt=CurTime()+1
@@ -883,7 +1043,10 @@ hook.Add("Think","D6_SupportFormation",function()
         nextEnsure=now+0.2
         for _,ply in ipairs(player.GetAll()) do if S.CanUse(ply) then S.Ensure(ply) end end
     end
-    for ply in pairs(records) do S.Step(ply,dt) end
+    for ply in pairs(records) do
+        S.Step(ply,dt)
+        S.StepAutonomy(ply,now)
+    end
 end)
 hook.Add("PlayerDeath","D6_SupportDeath",S.Cleanup)
 hook.Add("PlayerDisconnected","D6_SupportDisconnect",S.Cleanup)

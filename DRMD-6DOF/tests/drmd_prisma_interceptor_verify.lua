@@ -188,6 +188,8 @@ hook.Add("InitPostEntity", "D6CombatContinuationProbe", function()
     timer.Simple(0.8, function()
         pilot = player.CreateNextBot("Abaddon Combat Pilot")
         if not check("flight test pilot connects", IsValid(pilot)) then finish(); return end
+        -- This fixture isolates legacy commands and own-projectile reactions.
+        pilot.D6_SupportAutoReady = {reflector=math.huge, bulwark=math.huge, interceptor=math.huge}
         pilot:GodEnable()
         timer.Simple(1.5, function()
             -- Clear the raised map spawn platform before laying out the shot.
