@@ -3,76 +3,30 @@ if not CLIENT then return end
 D6_SupportUI = {}
 local UI, S, U = D6_SupportUI, D6_Supports, D6_Interface
 local C = U.colors
-local actionKey = CreateClientConVar("d6_support_key", "0", true, false,
-    "Custom in-flight support action key; 0 uses the optional classic shortcut.")
-local cycleKey = CreateClientConVar("d6_support_cycle_key", "0", true, false,
-    "Custom in-flight support slot key; 0 uses the optional classic shortcut.")
-local legacyKeys = CreateClientConVar("d6_support_legacy_keys", "0", true, false,
-    "Enable the classic G/T support shortcuts when a custom key is not set.")
-local pendingSlot, pendingUntil, nextRequest = nil, 0, 0
-local held, actionWasDown, cycleWasDown = false, false, false
 local frame
-local stateLabels = {docked="ЭСКОРТ", deploying="ВЫНОС", active="АКТИВЕН", returning="ВОЗВРАТ"}
+local stateLabels = {docked="ЭСКОРТ", deploying="ВЫЛЕТ", active="АКТИВЕН", returning="ВОЗВРАТ"}
+local activeLabels = {bulwark="ВЕЕР", interceptor="ПЕРЕХВАТ", resonator="ЗАРЯЖЕН"}
 local prismCombatLabels = {redirect="ОТРАЖЕНИЕ", charged_fire="РАЗРЯД"}
 local prismChargeColor = Color(255,178,89)
 
-local function keyCode(setting, fallback)
-    local code = setting:GetInt()
-    if code > 0 and code <= KEY_LAST then return code end
-    if legacyKeys:GetInt()~=0 then return fallback end
+-- Retire a loaded shortcut hook on rebuild and keep existing binds harmless.
+hook.Remove("Think", "D6_SupportShortcuts")
+local function retiredCommand() end
+for _, name in ipairs({"+d6_support", "-d6_support", "d6_support_cycle",
+    "d6_support_select", "d6_support_action", "d6_support_recall"}) do
+    concommand.Add(name, retiredCommand)
 end
-
-function UI.Selected(ply)
-    if pendingSlot and RealTime() < pendingUntil then return pendingSlot end
-    return math.Clamp(ply:GetNW2Int("D6_SupportSelected", 1), 1, S.MaxActive)
-end
-
-function UI.Select(slot)
-    pendingSlot, pendingUntil = math.Clamp(slot, 1, S.MaxActive), RealTime()+0.5
-    RunConsoleCommand("d6_support_select", tostring(pendingSlot))
-end
-
-function UI.InputReady(ply)
-    return D6_Mines and D6_Mines.InputReady(ply)
-end
-
-function UI.Action()
-    local ply = LocalPlayer()
-    if not UI.InputReady(ply) or RealTime() < nextRequest then return end
-    nextRequest = RealTime()+0.10
-    RunConsoleCommand("d6_support_action", tostring(UI.Selected(ply)))
-end
-
-function UI.Cycle()
-    local ply = LocalPlayer()
-    if UI.InputReady(ply) then UI.Select(UI.Selected(ply)%S.MaxActive+1) end
-end
-
--- The shortcuts are flight-only and never rewrite the user's bindings.
--- Consume key edges while a menu/chat is open, just like the mine bay.
-concommand.Add("+d6_support", function() held = true end)
-concommand.Add("-d6_support", function() held = false end)
-concommand.Add("d6_support_cycle", UI.Cycle)
-hook.Add("Think", "D6_SupportShortcuts", function()
-    local a, b = keyCode(actionKey, KEY_G), keyCode(cycleKey, KEY_T)
-    local actionDown = held or (a and input.IsKeyDown(a)) or false
-    local cycleDown = (b and input.IsKeyDown(b)) or false
-    if cycleDown and not cycleWasDown then UI.Cycle() end
-    if actionDown and not actionWasDown then UI.Action() end
-    actionWasDown, cycleWasDown = actionDown, cycleDown
-    if not UI.InputReady(LocalPlayer()) then held = false end
-end)
 
 function UI.Snapshot(ply)
     local state = {
-        slots={}, selected=UI.Selected(ply), ammo=ply:GetAmmoCount(S.Ammo), maximum=S.MaxAmmo,
+        slots={}, ammo=ply:GetAmmoCount(S.Ammo), maximum=S.MaxAmmo,
     }
     for slot, id in ipairs(S.GetLoadout(ply)) do
         local spec = S.Definitions[id]
         local ent = S.GetEntity(ply, slot)
         local mode = IsValid(ent) and S.GetState(ply, slot) or "missing"
         local combat = id == "reflector" and IsValid(ent) and ent:GetNWString("D6_SupportCombat", "idle")
-        local label = prismCombatLabels[combat] or stateLabels[mode] or "ОЖИДАНИЕ"
+        local label = prismCombatLabels[combat] or (mode == "active" and activeLabels[id]) or stateLabels[mode] or "ОЖИДАНИЕ"
         if mode == "docked" and not prismCombatLabels[combat] then
             if id == "bulwark" then label = "ЩИТ"
             elseif ent:GetNWString("D6_SupportAI", "escort") == "lock" then label = "ЗАХВАТ" end
@@ -93,15 +47,21 @@ function UI.PaintHUD(w, h, state)
     local gap, cw = 4*scale, (width-32*scale)/3
     for slot, item in ipairs(state.slots) do
         local left = x+12*scale+(slot-1)*(cw+gap)
-        local selected = slot == state.selected
-        U.Box(left, y+26*scale, cw, 30*scale, selected and Color(45,63,62) or C.bg)
-        U.Box(left, y+26*scale, cw, 1.5*scale, selected and item.color or C.edge)
-        U.Text(item.name, "tiny", left+cw/2, y+29*scale, selected and C.text or C.muted, TEXT_ALIGN_CENTER)
+        U.Box(left, y+26*scale, cw, 30*scale, C.bg)
+        U.Box(left, y+26*scale, cw, 1.5*scale, item.color)
+        U.Text(item.name, "tiny", left+cw/2, y+29*scale, C.text, TEXT_ALIGN_CENTER)
         U.Text(item.label, "tiny", left+cw/2, y+42*scale, item.mode == "active" and item.color or C.dim, TEXT_ALIGN_CENTER)
     end
     U.Text("АВТОНОМНОЕ СОПРОВОЖДЕНИЕ", "tiny",
         x+12*scale, y+62*scale, C.muted)
 end
+
+hook.Add("HUDPaint", "D6_SupportGroundHUD", function()
+    local ply = LocalPlayer()
+    if not IsValid(ply) or not D6_Session.IsArena() or not S.CanUse(ply)
+        or ply:GetNWBool("D6On", false) or IsValid(ply:GetNW2Entity("D6_PilotedSpider")) then return end
+    UI.PaintHUD(ScrW(), ScrH(), UI.Snapshot(ply))
+end)
 
 local function button(parent, label, action)
     local item = parent:Add("DButton")
@@ -122,7 +82,7 @@ function UI.Open()
     local scale = U.Scale(ScrW(), ScrH())
     local width = math.min(ScrW()-36, math.floor(1030*scale))
     local height = math.min(ScrH()-42, math.floor(700*scale))
-    local selected = UI.Selected(ply)
+    local selected = 1
     frame = vgui.Create("DFrame")
     local window = frame
     window:SetTitle("")
@@ -136,7 +96,7 @@ function UI.Open()
         U.Text("ABADDON  /  ВСПОМОГАТЕЛЬНЫЕ УСТРОЙСТВА", "small", 22*scale, 20*scale, C.aqua)
         U.Text("Автономное сопровождение", "heading", 22*scale, 44*scale, C.text)
         local caption = S.CanUse(ply) and "Смена устройства доступна после возврата в корпус."
-            or "Включите полёт для смены комплекта."
+            or "Настройка комплекта сейчас недоступна."
         U.Text(caption, "small", 22*scale, 85*scale, C.muted)
         U.Line(22*scale, 112*scale, w-22*scale, 112*scale, C.edge)
     end
@@ -146,7 +106,7 @@ function UI.Open()
     local rightX, rightW = left+gap+22*scale, width-left-gap-44*scale
 
     for slot = 1, S.MaxActive do
-        local card = button(window, "", function() selected=slot; UI.Select(slot) end)
+        local card = button(window, "", function() selected=slot end)
         card:SetPos(22*scale, top+(slot-1)*79*scale)
         card:SetSize(left, 70*scale)
         card.Paint = function(_, w, h)
@@ -164,7 +124,7 @@ function UI.Open()
         U.Panel(0, 0, w, h, C.card)
         U.Text("УСИЛЕНИЕ  "..ply:GetAmmoCount(S.Ammo).." / "..S.MaxAmmo, "label", 12*scale, 12*scale, C.energy)
         U.Text("Сопровождение работает без ячеек.", "tiny", 12*scale, 37*scale, C.muted)
-        U.Text("Ячейки питают усиленные действия.", "tiny", 12*scale, 53*scale, C.muted)
+        U.Text("Ячейки усиливают реакции на ваш огонь.", "tiny", 12*scale, 53*scale, C.muted)
         if S.CanRefillInArena(ply) then
             U.Text("Q → Abaddon → Выдать весь арсенал", "tiny", 12*scale, 69*scale, C.muted)
         end
@@ -202,10 +162,9 @@ function UI.Open()
             U.Box(0,0,w,h,chosen and Color(45,63,62) or C.card)
             U.Box(0,0,2*scale,h,spec.color)
             U.Text(spec.name, "small", 10*scale, 6*scale, occupied and C.dim or C.text)
-            local status = chosen and "Установлен" or (occupied and "В другом слоте" or (docked and "Установить" or "Верните устройство"))
+            local status = chosen and "Установлен" or (occupied and "В другом слоте" or (docked and "Установить" or "После возврата"))
             U.Text(status, "tiny", w-10*scale, 7*scale, C.muted, TEXT_ALIGN_RIGHT)
-            U.Text(string.format("Усиление · 1 ячейка · %d энергии", spec.energy),
-                "tiny", 10*scale, 28*scale, C.muted)
+            U.Text(spec.role, "tiny", 10*scale, 28*scale, C.muted)
         end
         row.DoClick = function()
             RunConsoleCommand("d6_support_set", tostring(selected), spec.id)
@@ -213,8 +172,6 @@ function UI.Open()
     end
     local back = button(window, "Оружейный отсек", function() window:Close(); D6_Hangar.Open() end)
     back:SetPos(22*scale, height-53*scale); back:SetSize(left, 31*scale)
-    local recall = button(window, "Вернуть все устройства", function() RunConsoleCommand("d6_support_recall") end)
-    recall:SetPos(rightX, height-53*scale); recall:SetSize(rightW, 31*scale)
 end
 
 concommand.Add("d6_support_menu", UI.Open)
