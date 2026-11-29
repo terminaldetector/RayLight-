@@ -5,8 +5,8 @@
 -- НОВЫЕ ПРОТИВНИКИ:
 --   rocket_elite_homing – Ракетный элитный (ГСН-ракета)
 --   rocket_elite_aa     – Ракетный элитный (зенитка с взрывчаткой)
---   rocket_strider      – Ракетный страйдер (Gatling + боковые ракеты)
---   plasma_strider      – Плазмострайдер (серии combine_ball)
+--   rocket_strider      – Ракетный страйдер (пространственные ракетные залпы)
+--   plasma_strider      – Плазмострайдер (залпы слоями)
 --
 -- КОМАНДЫ СПАВНА:
 --   6dof_spawn_rocket_elite_homing – ракетный ГСН-элита
@@ -40,53 +40,28 @@ local WAVE2_COLORS = {
 
 -- ─── Константы ───────────────────────────────────────────
 
--- Ракетный элитный — ГСН-ракета
-local REH_HP          = 300
-local REH_SCALE       = 1.3
-local REH_SHIELD      = 80
-local REH_RANGE_MIN   = 500
-local REH_RANGE_MAX   = 800
-local REH_FIRE_CD     = 5.0    -- кулдаун между пусками
-local REH_MISSILE_SPD = 2200   -- скорость ракеты
-local REH_TURN_RATE   = 0.08   -- LerpAngle alpha (агрессивнее сикера 0.06)
-local REH_MISSILE_LT  = 12     -- время жизни ракеты (с)
-local REH_ORBIT_SPEED = 45     -- скорость орбиты (°/с)
+local REH_HP, REH_SCALE, REH_SHIELD = 300, 1.3, 80
+local REAA_HP, REAA_SCALE, REAA_RESIST = 250, 1.2, .7
+local RS_HP, RS_SCALE, RS_RESIST = 800, 2.2, .75
+local PS_HP, PS_SCALE, PS_SHIELD = 600, 2.0, 200
+local REH_MISSILE_SPD, REH_TURN_RATE = 2200, .08
 
--- Ракетный элитный — зенитка (AA)
-local REAA_HP          = 250
-local REAA_SCALE       = 1.2
-local REAA_FIRE_CD     = 4.0   -- кулдаун между залпами
-local REAA_SALVO       = 5     -- ракет в залпе
-local REAA_SPREAD      = 14    -- угол разброса залпа (градусы)
-local REAA_MISSILE_SPD = 2400
-local REAA_RESIST      = 0.7   -- 30% резист кинетике (DMG_BULLET)
+local flights = {
+    rocket_elite_homing = {standoff=650,speed=525,lateral=320,vertical=140,rate=1.35,
+        angPower=205,angMax=180,bankGain=.89,bankMax=42,hull=25},
+    rocket_elite_aa = {standoff=525,speed=300,lateral=130,vertical=0,rate=.70,
+        angPower=180,angMax=118,bankGain=.45,bankMax=25,hull=25,antiAir=true},
+    rocket_strider = {standoff=800,speed=450,lateral=265,vertical=180,rate=.93,
+        angPower=170,angMax=102,bankGain=.72,bankMax=37,hull=38},
+    plasma_strider = {standoff=970,speed=390,lateral=137,vertical=255,rate=1.19,
+        angPower=155,angMax=96,bankGain=.66,bankMax=36,hull=40},
+}
 
--- Ракетный страйдер
-local RS_HP           = 800
-local RS_SCALE        = 2.2
-local RS_RESIST       = 0.75   -- 25% резист всему входящему урону
-local RS_RANGE_MIN    = 600
-local RS_RANGE_MAX    = 1000
-local RS_GATL_CD      = 0.12   -- интервал пулемёта
-local RS_GATL_DMG     = 12
-local RS_GATL_RANGE   = 800
-local RS_ROCK_CD      = 4.0    -- кулдаун ракетных пушек
-local RS_ROCK_SPD     = 1800
-local RS_ORBIT_SPEED  = 20     -- тяжёлый — орбитирует медленно
-
--- Плазмострайдер
-local PS_HP           = 600
-local PS_SCALE        = 2.0
-local PS_SHIELD       = 200
-local PS_RANGE_MIN    = 800
-local PS_RANGE_MAX    = 1200
-local PS_FIRE_CD      = 3.0    -- кулдаун между сериями
-local PS_BURST        = 3      -- шаров в серии
-local PS_BURST_INT    = 0.5    -- интервал внутри серии (с)
-local PS_BALL_SPD     = 900
-local PS_BALL_BOOM_R  = 220
-local PS_BALL_BOOM_D  = 120
-local PS_ORBIT_SPEED  = 15
+local function regenerateShield(npc, delay, rate)
+    if (npc.D6_Shield or 0) < (npc.D6_ShieldMax or 0) and CurTime() > (npc.D6_ShieldLastHit or 0)+delay then
+        npc.D6_Shield=math.min(npc.D6_ShieldMax,npc.D6_Shield+rate*FrameTime())
+    end
+end
 
 -- ─── Вспомогательные ─────────────────────────────────────
 -- Таблица активных ГСН-ракет волны 2 (отдельная от D6_SeekerMissiles)
@@ -121,11 +96,10 @@ function SpawnRocketEliteHoming(ply, customPos)
     npc:SetRenderMode(RENDERMODE_TRANSCOLOR)
     npc:SetColor(WAVE2_COLORS.rocket_elite_homing)
 
-    D6_Session.SetVariant(npc, "rocket_elite_homing")
+    D6_Session.SetVariant(npc, "rocket_elite_homing", ply)
+    npc.D6_ActivateAttackAt = CurTime() + 2.5
     npc.D6_Shield      = REH_SHIELD
     npc.D6_ShieldMax   = REH_SHIELD
-    npc.D6_NextMissile = CurTime() + 2.5
-    npc.D6_OrbitPhase  = math.Rand(0, math.pi * 2)  -- рандомная фаза орбиты
 
     if IsValid(ply) then
         npc:AddEntityRelationship(ply, D_HT, 99)
@@ -146,66 +120,11 @@ end)
 -- ── Think: орбита + ГСН-ракета ───────────────────────────
 hook.Add("Think", "D6Frags2_HomingEliteAI", function()
     for _, npc in ipairs(D6_Actors.GetAll()) do
-        if not IsValid(npc) or npc.D6_Variant ~= "rocket_elite_homing" then continue end
-
-        local myPos = npc:GetPos()
-        local phys  = npc:GetPhysicsObject()
-        if not IsValid(phys) then continue end
-
-        local enemy,enemyPos=D6_EnemyAI.ObserveFlight(npc,phys,4000,240)
-        if not IsValid(enemy) then continue end
-        local dist       = myPos:Distance(enemyPos)
-        local dirToEnemy = (enemyPos - myPos):GetNormalized()
-
-        -- Плавная орбита: кружим в XY + медленное покачивание по Z
-        local t          = CurTime() * (REH_ORBIT_SPEED / 57.3)  -- °/с → рад/с
-        local phase      = npc.D6_OrbitPhase or 0
-        local orbitDist  = (REH_RANGE_MIN + REH_RANGE_MAX) * 0.5
-        local orbitPos   = enemyPos + Vector(
-            math.cos(t + phase)        * orbitDist,
-            math.sin(t + phase)        * orbitDist,
-            math.sin(t * 0.4 + phase)  * 120
-        )
-
-        local wantVel = (orbitPos - myPos) * 2.5
-        -- Ограничиваем скорость сближения (не телепортируемся)
-        if wantVel:Length() > 600 then
-            wantVel = wantVel:GetNormalized() * 600
-        end
-
-        local curVel = phys:GetVelocity()
-        phys:SetVelocity(LerpVector(FrameTime() * 3.5, curVel, wantVel))
-
-        -- Нос смотрит на игрока
-        local wantAng = dirToEnemy:Angle()
-        npc:SetAngles(LerpAngle(FrameTime() * 5, npc:GetAngles(), wantAng))
-
-        -- Щит регенерируется (+5/с с задержкой 3 с после удара)
-        if (npc.D6_Shield or 0) < (npc.D6_ShieldMax or 0) then
-            if CurTime() > (npc.D6_ShieldLastHit or 0) + 3 then
-                npc.D6_Shield = math.min(npc.D6_ShieldMax,
-                    (npc.D6_Shield or 0) + 5 * FrameTime())
-            end
-        end
-
-        -- Пуск ГСН-ракеты
-        if CurTime() > (npc.D6_NextMissile or 0) then
-            npc.D6_NextMissile = CurTime() + REH_FIRE_CD
-
-            if D6_EnemyAI.CanSee(npc,enemy) then
-                D6_Patterns.Warn(npc,enemy:WorldSpaceCenter(),.51)
-                timer.Simple(.51,function()
-                    if not IsValid(npc) or npc:Health()<=0 then return end
-                    npc:StopSound("ambient/energy/zap_loop1.wav")
-                    if D6_Patterns.AimVolley(npc,enemy,1,"explosive",math.min(REH_MISSILE_SPD,1430),34,
-                        "shot_homing",0,D6_Patterns.HomeTowards(enemy,REH_TURN_RATE*.076)) then
-                        npc:EmitSound("weapons/rpg/rocketfire1.wav",85,95)
-                    end
-                end)
-            end
-        end
-
-        phys:AddAngleVelocity(-phys:GetAngleVelocity() * 0.22)
+        if npc.D6_Variant ~= "rocket_elite_homing" then continue end
+        local physics=npc:GetPhysicsObject()
+        if not IsValid(physics) then continue end
+        regenerateShield(npc,3,5)
+        D6_Patterns.FlyAttack(npc,physics,flights.rocket_elite_homing,D6_Patterns.HomingElite)
     end
 end)
 
@@ -260,8 +179,8 @@ function SpawnRocketEliteAA(ply, customPos)
     npc:SetRenderMode(RENDERMODE_TRANSCOLOR)
     npc:SetColor(WAVE2_COLORS.rocket_elite_aa)
 
-    D6_Session.SetVariant(npc, "rocket_elite_aa")
-    npc.D6_NextSalvo = CurTime() + 3.0
+    D6_Session.SetVariant(npc, "rocket_elite_aa", ply)
+    npc.D6_ActivateAttackAt = CurTime() + 3.0
     npc.D6_GroundZ   = pos.z  -- зенитка "приземляется" на высоту спавна
 
     if IsValid(ply) then
@@ -283,69 +202,10 @@ end)
 -- ── Think: удержание высоты + зенитный залп ──────────────
 hook.Add("Think", "D6Frags2_AAAI", function()
     for _, npc in ipairs(D6_Actors.GetAll()) do
-        if not IsValid(npc) or npc.D6_Variant ~= "rocket_elite_aa" then continue end
-
-        local myPos = npc:GetPos()
-        local phys  = npc:GetPhysicsObject()
-        if not IsValid(phys) then continue end
-
-        local enemy,enemyPos=D6_EnemyAI.ObserveFlight(npc,phys,3500,135)
-        if not IsValid(enemy) then continue end
-        local groundZ  = npc.D6_GroundZ or myPos.z
-        local hoverZ   = groundZ + 90  -- зависает чуть выше точки спавна
-
-        -- Горизонтальное преследование (игнорируем Z)
-        local myXY      = Vector(myPos.x,    myPos.y,    0)
-        local enemyXY   = Vector(enemyPos.x, enemyPos.y, 0)
-        local toEnemyXY = enemyXY - myXY
-        local horizDist = toEnemyXY:Length()
-        local horizDir  = horizDist > 1 and toEnemyXY / horizDist or npc:GetForward()
-
-        local wantVel = Vector(0, 0, 0)
-        if horizDist < 350 then
-            -- Слишком близко — отступаем
-            wantVel.x = -horizDir.x * 200
-            wantVel.y = -horizDir.y * 200
-        elseif horizDist > 650 then
-            -- Слишком далеко — догоняем
-            wantVel.x = horizDir.x * 220
-            wantVel.y = horizDir.y * 220
-        end
-        -- Всегда возвращаемся к "земной" высоте
-        wantVel.z = (hoverZ - myPos.z) * 3.5
-
-        phys:SetVelocity(LerpVector(FrameTime() * 3, phys:GetVelocity(), wantVel))
-
-        -- Направляем нос в сторону игрока (будет смотреть вверх)
-        local dirToEnemy = (enemyPos - myPos):GetNormalized()
-        local wantAng    = dirToEnemy:Angle()
-        npc:SetAngles(LerpAngle(FrameTime() * 4, npc:GetAngles(), wantAng))
-
-        -- The anti-air battery can depress moderately but cannot shoot below its own position.
-        if CurTime()>(npc.D6_NextSalvo or 0) and enemyPos.z>myPos.z-math.max(100,horizDist*.47)
-            and D6_EnemyAI.CanSee(npc,enemy) then
-            npc.D6_NextSalvo = CurTime() + REAA_FIRE_CD
-
-            npc:EmitSound("weapons/rpg/rocketfire1.wav", 90, 80)
-
-            D6_Patterns.Warn(npc,enemy:WorldSpaceCenter(),.38)
-            for i = 1, REAA_SALVO do
-                local delay = .38 + (i - 1) * 0.1
-                timer.Simple(delay, function()
-                    if not IsValid(npc) or npc:Health()<=0 then return end
-                    if i==1 then npc:StopSound("ambient/energy/zap_loop1.wav") end
-                    local firePos=D6_Drones.Muzzle(npc,1+i%2)
-                    if not D6_EnemyAI.CanSee(npc,enemy,firePos) then return end
-                    local baseAng=(enemy:WorldSpaceCenter()-firePos):Angle()
-                    local fan=(i-1)/math.max(1,REAA_SALVO-1)-.5
-                    baseAng.p=baseAng.p+fan*REAA_SPREAD*2
-                    baseAng.y=baseAng.y+(i%2==0 and -1 or 1)*3.5
-                    D6_Patterns.Launch(npc,firePos,baseAng:Forward(),"explosive",math.min(REAA_MISSILE_SPD,1280),29,"shot_mega")
-                end)
-            end
-        end
-
-        phys:AddAngleVelocity(-phys:GetAngleVelocity() * 0.28)
+        if npc.D6_Variant ~= "rocket_elite_aa" then continue end
+        local physics=npc:GetPhysicsObject()
+        if not IsValid(physics) then continue end
+        D6_Patterns.FlyAttack(npc,physics,flights.rocket_elite_aa,D6_Patterns.AntiAirElite)
     end
 end)
 
@@ -361,9 +221,9 @@ end)
 -- ╔════════════════════════════════════════════════════════╗
 -- ║  3. РАКЕТНЫЙ СТРАЙДЕР — rocket_strider                 ║
 -- ║  npc_cscanner, масштаб 2.2, HP 800                     ║
--- ║  Два оружия одновременно:                              ║
--- ║  • Gatling — пули через каждые 0.12 с (до 800 u)       ║
--- ║  • Ракетные пушки — залп по 2 ракеты с боков (4 с КД) ║
+-- ║  Боковые ракетные кассеты: колонны, кольцо, слои.     ║
+-- ║  Ориентируется по трём осям, тормозит для залпа.      ║
+-- ║  После серии уходит на следующий заход.               ║
 -- ║  25% резист ВСЕМУ входящему урону.                     ║
 -- ╚════════════════════════════════════════════════════════╝
 -- =========================================================
@@ -388,11 +248,8 @@ function SpawnRocketStrider(ply, customPos)
     npc:SetRenderMode(RENDERMODE_TRANSCOLOR)
     npc:SetColor(WAVE2_COLORS.rocket_strider)
 
-    D6_Session.SetVariant(npc, "rocket_strider")
-    npc.D6_NextGatl   = CurTime() + 2.0
-    npc.D6_NextRocket = CurTime() + 3.5
-    npc.D6_OrbitPhase = math.Rand(0, math.pi * 2)
-    npc.D6_GatlSide   = 1   -- чередование: левый/правый ствол Gatling
+    D6_Session.SetVariant(npc, "rocket_strider", ply)
+    npc.D6_ActivateAttackAt = CurTime() + 3.5
 
     if IsValid(ply) then
         npc:AddEntityRelationship(ply, D_HT, 99)
@@ -410,57 +267,13 @@ concommand.Add("6dof_spawn_rocket_strider", function(ply)
         "[СТРАЙДЕР] Ракетный страйдер развёрнут!")
 end)
 
--- ── Think: тяжёлая орбита + Gatling + боковые ракеты ─────
+-- ── Think: заход, ракетный залп и уход ──────────────────
 hook.Add("Think", "D6Frags2_RocketStriderAI", function()
     for _, npc in ipairs(D6_Actors.GetAll()) do
-        if not IsValid(npc) or npc.D6_Variant ~= "rocket_strider" then continue end
-
-        local myPos = npc:GetPos()
-        local phys  = npc:GetPhysicsObject()
-        if not IsValid(phys) then continue end
-
-        local enemy,enemyPos=D6_EnemyAI.ObserveFlight(npc,phys,5000,175)
-        if not IsValid(enemy) then continue end
-        local dist       = myPos:Distance(enemyPos)
-        local dirToEnemy = (enemyPos - myPos):GetNormalized()
-
-        -- Медленная тяжёлая орбита
-        local t         = CurTime() * (RS_ORBIT_SPEED / 57.3)
-        local phase     = npc.D6_OrbitPhase or 0
-        local orbitDist = (RS_RANGE_MIN + RS_RANGE_MAX) * 0.5
-        local orbitPos  = enemyPos + Vector(
-            math.cos(t + phase)        * orbitDist,
-            math.sin(t + phase)        * orbitDist,
-            math.sin(t * 0.25 + phase) * 80
-        )
-
-        local wantVel = (orbitPos - myPos) * 1.8
-        if wantVel:Length() > 450 then
-            wantVel = wantVel:GetNormalized() * 450
-        end
-
-        phys:SetVelocity(LerpVector(FrameTime() * 2, phys:GetVelocity(), wantVel))
-
-        -- Медленный поворот (тяжёлая машина)
-        local wantAng = dirToEnemy:Angle()
-        npc:SetAngles(LerpAngle(FrameTime() * 2.5, npc:GetAngles(), wantAng))
-
-        local now = CurTime()
-        if dist < RS_GATL_RANGE and now >= npc.D6_NextGatl and npc:GetNWFloat("D6_ThreatAt", 0) < now then
-            npc.D6_NextGatl = now + 0.36
-            local side = npc.D6_GatlSide
-            npc.D6_GatlSide = -side
-            local muzzle = myPos + npc:GetRight()*side*26 + npc:GetForward()*32
-            if D6_EnemyAI.CanSee(npc,enemy,muzzle) then
-                local heading=(enemy:WorldSpaceCenter()-muzzle):GetNormalized()
-                D6_Patterns.Launch(npc,muzzle,heading,"energy",920,RS_GATL_DMG)
-            end
-        end
-        if now >= npc.D6_NextRocket then
-            D6_Patterns.RocketStrider(npc, enemy, dist)
-        end
-
-        phys:AddAngleVelocity(-phys:GetAngleVelocity() * 0.14)
+        if npc.D6_Variant ~= "rocket_strider" then continue end
+        local physics=npc:GetPhysicsObject()
+        if not IsValid(physics) then continue end
+        D6_Patterns.FlyAttack(npc,physics,flights.rocket_strider,D6_Patterns.RocketStrider)
     end
 end)
 
@@ -474,9 +287,9 @@ end)
 -- ╔════════════════════════════════════════════════════════╗
 -- ║  4. ПЛАЗМОСТРАЙДЕР — plasma_strider                    ║
 -- ║  npc_cscanner, масштаб 2.0, щит 200 HP                ║
--- ║  Медленная орбита 800-1200 u, серии из 3 шаров         ║
--- ║  combine_ball с предсказанием (как AR2 alt-fire).      ║
--- ║  Шары взрываются при контакте ИЛИ через 6 с.           ║
+-- ║  Три слоя плазмы по заранее выбранной плоскости.     ║
+-- ║  Наклоняет плоскость между залпами и меняет высоту.    ║
+-- ║  Между зарядами есть окно восстановления.             ║
 -- ╚════════════════════════════════════════════════════════╝
 -- =========================================================
 
@@ -500,11 +313,10 @@ function SpawnPlasmaStrider(ply, customPos)
     npc:SetRenderMode(RENDERMODE_TRANSCOLOR)
     npc:SetColor(WAVE2_COLORS.plasma_strider)
 
-    D6_Session.SetVariant(npc, "plasma_strider")
+    D6_Session.SetVariant(npc, "plasma_strider", ply)
+    npc.D6_ActivateAttackAt = CurTime() + 4.0
     npc.D6_Shield     = PS_SHIELD
     npc.D6_ShieldMax  = PS_SHIELD
-    npc.D6_NextPlasma = CurTime() + 4.0
-    npc.D6_OrbitPhase = math.Rand(0, math.pi * 2)
 
     if IsValid(ply) then
         npc:AddEntityRelationship(ply, D_HT, 99)
@@ -522,69 +334,14 @@ concommand.Add("6dof_spawn_plasma_strider", function(ply)
         "[ПЛАЗМАСТР.] Плазмострайдер развёрнут!")
 end)
 
--- ── Think: медленная орбита + серии combine_ball ──────────
+-- ── Think: смена высоты и серии плазмы ─────────────────
 hook.Add("Think", "D6Frags2_PlasmaStriderAI", function()
     for _, npc in ipairs(D6_Actors.GetAll()) do
-        if not IsValid(npc) or npc.D6_Variant ~= "plasma_strider" then continue end
-
-        local myPos = npc:GetPos()
-        local phys  = npc:GetPhysicsObject()
-        if not IsValid(phys) then continue end
-
-        local enemy,enemyPos=D6_EnemyAI.ObserveFlight(npc,phys,5000,175)
-        if not IsValid(enemy) then continue end
-        local dist       = myPos:Distance(enemyPos)
-        local dirToEnemy = (enemyPos - myPos):GetNormalized()
-
-        -- Неспешная дальняя орбита
-        local t         = CurTime() * (PS_ORBIT_SPEED / 57.3)
-        local phase     = npc.D6_OrbitPhase or 0
-        local orbitDist = (PS_RANGE_MIN + PS_RANGE_MAX) * 0.5
-        local orbitPos  = enemyPos + Vector(
-            math.cos(t + phase)       * orbitDist,
-            math.sin(t + phase)       * orbitDist,
-            math.sin(t * 0.3 + phase) * 100
-        )
-
-        local wantVel = (orbitPos - myPos) * 1.5
-        if wantVel:Length() > 380 then
-            wantVel = wantVel:GetNormalized() * 380
-        end
-
-        phys:SetVelocity(LerpVector(FrameTime() * 2, phys:GetVelocity(), wantVel))
-
-        -- Медленный прицел
-        local wantAng = dirToEnemy:Angle()
-        npc:SetAngles(LerpAngle(FrameTime() * 2, npc:GetAngles(), wantAng))
-
-        -- Щит медленно регенерируется (после 4 с без урона)
-        if (npc.D6_Shield or 0) < (npc.D6_ShieldMax or 0)
-            and CurTime() > (npc.D6_ShieldLastHit or 0) + 4 then
-            npc.D6_Shield = math.min(npc.D6_ShieldMax,
-                (npc.D6_Shield or 0) + 2.5 * FrameTime())
-        end
-
-        -- Серия из PS_BURST плазменных шаров
-        if CurTime() > (npc.D6_NextPlasma or 0) then
-            npc.D6_NextPlasma = CurTime() + PS_FIRE_CD
-
-            if D6_EnemyAI.CanSee(npc,enemy) then
-
-                npc:EmitSound("weapons/ar2/fire1.wav", 95, 52)
-                D6_Patterns.Warn(npc,enemy:WorldSpaceCenter(),.63)
-
-                for i = 1, PS_BURST do
-                    local delay = .63 + (i - 1) * PS_BURST_INT
-                    timer.Simple(delay, function()
-                        if not IsValid(npc) or npc:Health()<=0 then return end
-                        if i==1 then npc:StopSound("ambient/energy/zap_loop1.wav") end
-                        D6_Patterns.AimVolley(npc,enemy,1,"energy",PS_BALL_SPD,42,"shot_ion",(i-2)*.074)
-                    end)
-                end
-            end
-        end
-
-        phys:AddAngleVelocity(-phys:GetAngleVelocity() * 0.14)
+        if npc.D6_Variant ~= "plasma_strider" then continue end
+        local physics=npc:GetPhysicsObject()
+        if not IsValid(physics) then continue end
+        regenerateShield(npc,4,2.5)
+        D6_Patterns.FlyAttack(npc,physics,flights.plasma_strider,D6_Patterns.PlasmaStrider)
     end
 end)
 

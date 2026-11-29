@@ -2,6 +2,7 @@ if not SERVER then return end
 
 D6_ReactorBoss={}
 local R=D6_ReactorBoss
+local AI=D6_EnemyAI
 local active,completed=nil,0
 local regulators={}
 local profiles={
@@ -89,21 +90,34 @@ function R.RegulatorBroken(name)
     sync()
 end
 
-local function playerFor(boss)
-    local nearest, distance
-    for _,ply in ipairs(player.GetAll()) do
-        if not ply:Alive() or not ply.D6On then continue end
-        local d=ply:GetPos():DistToSqr(boss:GetPos())
-        if not distance or d<distance then nearest,distance=ply,d end
-    end
-    return nearest,distance
+local function commit(record, target, aim, windup, duration, recovery)
+    local boss,now=record.boss,CurTime()
+    if not D6_Swarm.ReserveAttack(boss,target,now,windup+duration+.1) then return end
+    local plan={target=target,readyAt=now+windup+duration+recovery}
+    record.move=plan
+    record.attack=record.attack+1
+    record.nextMove=now+4.8
+    boss.D6_ActivateAttackAt=plan.readyAt
+    boss.D6_ChargeRecover=plan.readyAt
+    boss:SetNW2String("D6_BossTell","")
+    boss:SetNW2Float("D6_BossFireUntil",now+windup+duration)
+    boss:SetNW2Float("D6_BossRecover",plan.readyAt)
+    D6_Patterns.Warn(boss,aim,windup,true)
+    return plan
 end
 
-local function quake(record)
+local function stillCommitted(record, plan)
+    local boss=record.boss
+    return active==record and record.move==plan and IsValid(boss) and not boss.D6_Dead
+        and boss:Health()>0 and D6_Swarm.HoldsAttack(boss,plan.target,CurTime())
+end
+
+local function quake(record,target)
     local boss=record.boss
     local origin=boss:GetPos()
     local delay,radius=.86,430
-    D6_Patterns.Warn(boss,origin+boss:GetForward()*110,delay,true)
+    local plan=commit(record,target,origin+boss:GetForward()*110,delay,0,1.60)
+    if not plan then return end
     net.Start("D6_BossField")
     net.WriteVector(origin)
     net.WriteFloat(radius)
@@ -111,61 +125,70 @@ local function quake(record)
     net.SendPVS(origin)
     tell("Ударная волна · покинуть радиус")
     timer.Simple(delay,function()
-        if active~=record or not IsValid(boss) or boss:Health()<=0 then return end
-        local center=origin
-        boss:StopSound("ambient/energy/zap_loop1.wav")
-        util.ScreenShake(center,7,120,.5,radius)
+        if IsValid(boss) then boss:StopSound("ambient/energy/zap_loop1.wav") end
+        if not stillCommitted(record,plan) then return end
+        util.ScreenShake(origin,7,120,.5,radius)
         boss:EmitSound("ambient/machines/thumper_dust.wav",93,83)
         for _,ply in ipairs(player.GetAll()) do
-            if not ply:Alive() or not ply.D6On then continue end
-            local offset=ply:WorldSpaceCenter()-center
+            local body=AI.PlayerBody(ply)
+            if not AI.CanAttack(boss,body) then continue end
+            local point=body:WorldSpaceCenter()
+            local offset=point-origin
             local distance=offset:Length()
-            if distance>=radius then continue end
-            local line=util.TraceLine({start=center,endpos=ply:WorldSpaceCenter(),mask=MASK_SOLID_BRUSHONLY})
-            if line.Hit then continue end
+            if distance>=radius or not AI.Clear(boss,origin,point,body) then continue end
             local strength=1-distance/radius
             local damage=D6_Balance.Reactor.heavy_elite.quake
-            D6_Wep.DirectDamage(boss,boss,ply,9+damage*strength,DMG_BLAST,offset:GetNormalized()*6200*strength)
-            ply.D6Vel=(ply.D6Vel or vector_origin)+offset:GetNormalized()*(360+630*strength)
+            local direction=offset:GetNormalized()
+            D6_Wep.DirectDamage(boss,boss,body,9+damage*strength,DMG_BLAST,direction*6200*strength)
+            if body==ply and ply:GetNWBool("D6On",false) then
+                ply.D6Vel=(ply.D6Vel or vector_origin)+direction*(360+630*strength)
+            end
         end
         tell("Бронедрон · восстановление после импульса")
     end)
 end
 
-local function dash(record,ply)
+local function dash(record,target)
     local boss=record.boss
     local origin=boss:GetPos()
-    local to=ply:WorldSpaceCenter()-origin
+    local to=target:WorldSpaceCenter()-origin
     local axes=to:Angle()
-    local side=record.attack%4==0 and -1 or 1
+    local side=(record.attack+1)%4==3 and -1 or 1
     local wanted=origin+to:GetNormalized()*math.Clamp(to:Length()-270,180,580)+axes:Up()*125+axes:Right()*side*138
     local hull=D6_Session.Enforcer
     local tr=util.TraceHull({start=origin,endpos=wanted,mins=Vector(-hull.radius,-hull.radius,-hull.below),
-        maxs=Vector(hull.radius,hull.radius,hull.above),mask=MASK_NPCSOLID_BRUSHONLY})
-    if tr.Fraction<.32 then quake(record);return end
+        maxs=Vector(hull.radius,hull.radius,hull.above),mask=MASK_NPCSOLID_BRUSHONLY,filter=boss})
+    if tr.StartSolid or tr.Fraction<.32 then return quake(record,target) end
     local dest=tr.Hit and tr.HitPos+tr.HitNormal*13 or wanted
-    D6_Patterns.Warn(boss,dest,.52,true)
+    local speed,windup=1335,.52
+    local direction=(dest-origin):GetNormalized()
+    local duration=math.min(.39,dest:Distance(origin)/speed)
+    local plan=commit(record,target,dest,windup,duration,1.55)
+    if not plan then return end
     tell("Таран · сместиться с направления рывка")
-    timer.Simple(.52,function()
-        if active~=record or not IsValid(boss) or boss:Health()<=0 then return end
-        boss:StopSound("ambient/energy/zap_loop1.wav")
+    timer.Simple(windup,function()
+        if IsValid(boss) then boss:StopSound("ambient/energy/zap_loop1.wav") end
+        if not stillCommitted(record,plan) or not AI.CanAttack(boss,target) then return end
         boss:EmitSound("ambient/machines/teleport3.wav",83,85)
-        boss.D6_BossBurst={velocity=(dest-boss:GetPos()):GetNormalized()*1335,expires=CurTime()+.39,hit={}}
+        boss.D6_BossBurst={velocity=direction*speed,expires=CurTime()+duration,hit={},plan=plan}
         tell("Бронедрон · огонь по боковой броне")
     end)
 end
 
 function R.Ram(boss,burst,dt)
+    if not active or active.boss~=boss or not stillCommitted(active,burst.plan) then return false end
     local start=boss:GetPos()
     local finish=start+burst.velocity*dt
     for _,ply in ipairs(player.GetAll()) do
-        if burst.hit[ply] or not ply:Alive() or not ply.D6On then continue end
-        local point=ply:WorldSpaceCenter()
+        local body=AI.PlayerBody(ply)
+        if burst.hit[ply] or not AI.CanAttack(boss,body) then continue end
+        local point=body:WorldSpaceCenter()
         if util.DistanceToLine(start,finish,point)>88 then continue end
-        if util.TraceLine({start=start,endpos=point,mask=MASK_SOLID_BRUSHONLY}).Hit then continue end
+        if not AI.Clear(boss,start,point,body) then continue end
         burst.hit[ply]=true
-        D6_Wep.DirectDamage(boss,boss,ply,D6_Balance.Reactor.heavy_elite.ram,DMG_CRUSH,burst.velocity*4)
+        D6_Wep.DirectDamage(boss,boss,body,D6_Balance.Reactor.heavy_elite.ram,DMG_CRUSH,burst.velocity*4)
     end
+    return true
 end
 
 local function defeated(boss)
@@ -190,19 +213,19 @@ timer.Create("D6_ReactorBossUpdate",.15,0,function()
     if not record then return end
     local boss=record.boss
     if not IsValid(boss) or boss:Health()<=0 then defeated(boss);return end
-    if record.id==2 and record.phase==2 and boss:Health()<=boss:GetMaxHealth()*.42 then
+    if record.id==2 and record.phase==2 and D6_Patterns.ArcOverheat(boss) then
         record.phase=3
-        boss.D6_ReactorOvercharge=true
-        boss:SetNW2Bool("D6_ReactorOvercharge",true)
         local module=boss.D6_Modules and boss.D6_Modules.primaryL
         if module then module.lastFire=CurTime()-3.6 end
         tell("ПЕРЕГРЕВ · проходить через разрывы в залпах")
     end
     sync()
-    if record.id~=1 or CurTime()<record.nextMove or (boss.D6_BraceUntil or 0)>CurTime() then return end
-    local ply,distance=playerFor(boss)
-    if not IsValid(ply) or distance>1650^2 then return end
-    record.attack=record.attack+1
-    record.nextMove=CurTime()+4.8
-    if record.attack%2==1 then dash(record,ply) else quake(record) end
+    local now=CurTime()
+    if boss.D6_BossBurst and now>=boss.D6_BossBurst.expires then boss.D6_BossBurst=nil end
+    local lock=boss.D6_LockedAttack
+    if record.id~=1 or now<record.nextMove or now<(boss.D6_ChargeRecover or 0)
+        or now<(boss.D6_BraceUntil or 0) or boss.D6_ChargePlan or (lock and now<lock.readyAt) then return end
+    local target=AI.FindVisiblePlayer(boss,boss:WorldSpaceCenter(),1650)
+    if not IsValid(target) then return end
+    if record.attack%2==0 then dash(record,target) else quake(record,target) end
 end)
