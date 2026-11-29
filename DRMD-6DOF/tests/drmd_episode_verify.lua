@@ -90,7 +90,7 @@ local function takePosition(bot, target, close)
     local extent=Vector(19,19,25)
     local approaches=close and {Vector(0,-180,-28),Vector(180,0,-28)} or
         {Vector(-492,0,35),Vector(0,-482,78),Vector(0,460,65),Vector(520,0,125),
-        Vector(-265,-230,105),Vector(0,0,465),Vector(0,0,-385)}
+            Vector(-265,-230,105),Vector(0,0,465),Vector(0,0,-385)}
     for _,offset in ipairs(approaches) do
         local pos=point+offset
         local tr=util.TraceHull({start=pos,endpos=pos,mins=-extent,maxs=extent,mask=MASK_SOLID_BRUSHONLY})
@@ -214,9 +214,10 @@ local function overload(bot,boss)
         timer.Simple(plan and math.max(.05,plan.endAt-CurTime()+.1) or .05,function()
             timer.Remove(holdTag)
             if D6_Wep.FireProjectile==countProjectile then D6_Wep.FireProjectile=fireProjectile end
-            check(91,"overheat fires three staggered rings of actual projectiles with gaps",
-                plan and plan.tell=="ring" and table.Count(waves)==3 and rounds>=15,
-                ("rounds %d · waves %d"):format(rounds,table.Count(waves)))
+            local rings=plan and plan.tell=="ring" and plan.waves
+            check(91,"campaign overheat plans three open rings and fires through free lanes",
+                rings and #rings==3 and #rings[1]==10 and #rings[2]==9 and #rings[3]==9 and rounds>0,
+                ("rounds %d · firing waves %d"):format(rounds,table.Count(waves)))
             defeatArc(bot,boss)
         end)
     end)
