@@ -1,0 +1,10 @@
+Garry's Mod x86-64 dedicated 2026.04.29/24 10215, Sandbox, gm_flatgrass.
+Production scene startup, scripted 6DOF input and SourceTV relay. The test observes server state.
+[D6 Authored Scene QA] PASS | production scene opens from Sandbox | gm_flatgrass
+[D6 Authored Scene QA] PASS | arrival has active 6DOF flight
+[D6 Authored Scene QA] PASS | Hopper and pilot arrive in the open
+[D6 Authored Scene QA] PASS | thrust input evades the warning zone
+[D6 Authored Scene QA] PASS | Hopper launches the ground round in the actual arena | 1
+[D6 Authored Scene QA] PASS | Hopper completes its committed jump and landing | 704.2 SU
+[D6 Authored Scene QA] PASS | scene cleanup leaves no authored fixtures
+[D6 Authored Scene QA] COMPLETE | 7 checks | 0 failures

@@ -256,7 +256,7 @@ function SWEP:DrawWorldModel()
 end
 
 hook.Add("PostDrawTranslucentRenderables", "D6_Mech_Cockpit", function(depth, sky)
-    if depth or sky or D6_RearViewPass or not D6_Art then return end
+    if depth or sky or (D6_Gates and D6_Gates.Rendering) or D6_RearViewPass or not D6_Art then return end
     local ply=LocalPlayer()
     if not IsValid(ply) or ply:ShouldDrawLocalPlayer() then return end
     local wep=ply:GetActiveWeapon()

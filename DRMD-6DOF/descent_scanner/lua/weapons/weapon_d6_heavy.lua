@@ -66,7 +66,7 @@ function SWEP:PrimaryAttack()
     local src = D6_Wep.MuzzleFor(owner, self:GetClass(), 1, MUZZLE)
 
     D6_Wep.FireProjectile({
-        art = "shot_ion", muzzleFX = true,
+        art = "shot_ion", fxTag = "player_heavy", muzzleFX = true,
         weapon = self,
         converge = true,
         owner    = owner,
@@ -87,17 +87,13 @@ function SWEP:PrimaryAttack()
         },
         onHit = function(b, hitEnt, hitPos, hitNormal)
             local center = b:GetPos()
-            local ef = EffectData(); ef:SetOrigin(center); ef:SetScale(5); ef:SetMagnitude(ORB_DMG)
-            util.Effect("cball_explode", ef)
-            util.Effect("HelicopterMegaBomb", ef)
+            if hitEnt == nil then D6_Wep.ImpactFX(center,hitNormal,"player_heavy") end
             b:EmitSound("weapons/physcannon/energy_sing_explosion2.wav", 105, 90)
             D6_Wep.SplashDamage(owner, b, center, ORB_DMG, AOE_DMG, ORB_RADIUS,
                 D6_DAMAGE.explosive.dmgType, 8000, owner)
         end,
     })
 
-    local mf = EffectData(); mf:SetOrigin(src); mf:SetNormal(dir); mf:SetScale(4)
-    util.Effect("cball_explode", mf)
     owner:EmitSound("weapons/physcannon/superphys_launch1.wav", 85, 70)
 end
 

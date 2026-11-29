@@ -150,15 +150,20 @@ check("client identity accepts actor class and explicit network marker",
 ENT = {}
 function AddCSLuaFile() end
 function include(path) dofile(root .. "entities/d6_combat_drone/" .. path) end
+function Vector(x, y, z) return {x=x, y=y, z=z} end
 dofile(root .. "entities/d6_combat_drone/init.lua")
 check("combat body is an AI NPC with its own flight and damage",
     ENT.Type == "ai" and ENT.Base == "base_ai" and ENT.RunAI({}) == false and type(ENT.OnTakeDamage) == "function")
 
 SERVER, CLIENT = true, false
 local testBody = A.Create()
+function CurTime() return 42 end
+function testBody:BeginCombatDroneDestruction(now) self.D6DestructionEnds = now + 0.92 end
 local lethal = {GetDamage=function() return 1000 end,
     GetAttacker=function() return near end, GetInflictor=function() return near end}
 ENT.OnTakeDamage(testBody, lethal)
 ENT.OnTakeDamage(testBody, lethal)
-check("dedicated lethal damage publishes exactly one common kill event", testBody.hp == 0 and deathEvents == 3)
+nextTick()
+check("dedicated lethal damage publishes one kill event and lets the wreck own cleanup",
+    testBody.hp == 0 and deathEvents == 3 and IsValid(testBody) and not A.IsCombat(testBody))
 print(string.format("COMPLETE | %d registry/session checks; native GMod test still required", passed))

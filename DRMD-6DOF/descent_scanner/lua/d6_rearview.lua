@@ -71,7 +71,7 @@ hook.Remove("InitPostEntity", "D6_RearView_Init")
 -- render.RenderView снова вызовет этот хук → rv_busy блокирует рекурсию.
 
 hook.Add("PreDrawEffects", "D6_RearView_Render", function()
-    if rv_busy then return end
+    if rv_busy or D6_Gates.Rendering then return end
     if not cv:GetBool() then return end
 
     local ply = LocalPlayer()

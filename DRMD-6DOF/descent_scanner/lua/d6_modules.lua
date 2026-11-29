@@ -32,17 +32,6 @@ local function RolePhys(npc)
     return IsValid(ph) and ph or nil
 end
 
-local function NearestPlayer(pos, maxDist)
-    local best, bestD = nil, (maxDist or 3000)
-    for _, ply in ipairs(player.GetAll()) do
-        if IsValid(ply) and ply:Alive() then
-            local d = pos:Distance(ply:GetPos())
-            if d < bestD then bestD = d; best = ply end
-        end
-    end
-    return best, bestD
-end
-
 -- Lerp6 replaced by D6_FlightControl below; kept for reference only.
 -- local function Lerp6(phys, target)
 --     phys:SetVelocity(LerpVector(FrameTime() * 5, phys:GetVelocity(), target))
@@ -183,6 +172,8 @@ local _AVOID_MASK = MASK_SOLID_BRUSHONLY
 local function D6_AvoidObstacles(npc, fp, ft)
     local dv = npc.D6_DesiredVel
     if dv == nil then return end
+    -- The final route waypoint intentionally faces a wall-mounted aperture.
+    if IsValid(npc.D6_RouteGate) and IsValid(npc.D6_RouteGate:GetLinkedGate()) then return end
     local speed = dv:Length()
     if speed < 1 then return end
 
@@ -315,6 +306,7 @@ local function D6_ShouldFightMoving(npc, target, dist, loadout)
     if not IsValid(target) then return false end
     if dist > (loadout.rangeMax or 800) * 2.4 then return false end  -- still approaching: let behavior run
     local ai, st = npc.D6_AI, npc.D6_RoleState
+    if ai~="pressure" and ai~="flank" and not npc.D6_CombatStyle then return false end
     if (ai == "pressure" or ai == "standoff") and st == 4 then return false end  -- retreat
     if ai == "anchor" and st == 4 then return false end                          -- charge
     return true
@@ -459,7 +451,7 @@ end
 D6_RegisterModule("Pulsar", {
     slot = "primaryL", energyCost = 3, cooldown = .36, range = 950,
     OnFire = function(npc,target,ctx)
-        fireFromModule(npc,target,ctx,"kinetic",1480,12,nil,ctx.slot=="primaryR" and .06 or -.06,"weapons/ar2/ar2_fire1.wav")
+        fireFromModule(npc,target,ctx,"kinetic",1480,12,nil,ctx.slot=="primaryR" and .035 or 0,"weapons/ar2/ar2_fire1.wav")
     end,
 })
 D6_RegisterModule("Laser", {
@@ -473,7 +465,9 @@ D6_RegisterModule("Missile", {
     OnFire = function(npc,target,ctx)
         D6_Patterns.Warn(npc,target:WorldSpaceCenter(),.57,true)
         timer.Simple(.57,function()
-            if not IsValid(npc) or npc:Health() <= 0 or not IsValid(target) or not target:Alive() then return end
+            if not IsValid(npc) or npc:Health() <= 0 then return end
+            npc:StopSound("ambient/energy/zap_loop1.wav")
+            if not D6_EnemyAI.CanSee(npc,target) then return end
             fireFromModule(npc,target,ctx,"explosive",1100,32,"shot_homing",.07,"weapons/rpg/rocketfire1.wav",D6_Patterns.HomeTowards(target,1.1))
         end)
     end,
@@ -485,9 +479,26 @@ D6_RegisterModule("ComBall", {
     end,
 })
 
--- REPAIRBEAM — лечит союзников в радиусе (support, verbatim d6_ai_roles:319-334)
+local function repairCandidates(npc,radius)
+    local source=D6_Drones.Get(npc)
+    local candidates={}
+    for _,ally in ipairs(ents.FindInSphere(npc:GetPos(),radius)) do
+        if not IsValid(ally) or ally==npc or not ally.D6_Variant or ally.D6_Dead or ally:Health()<=0 then continue end
+        local art=D6_Drones.Get(ally)
+        if not art or (source and art.faction~=source.faction) then continue end
+        local damage=1-ally:Health()/math.max(1,ally:GetMaxHealth())
+        if damage>0 then candidates[#candidates+1]={unit=ally,damage=damage} end
+    end
+    table.sort(candidates,function(a,b)
+        if a.damage~=b.damage then return a.damage>b.damage end
+        return a.unit:EntIndex()<b.unit:EntIndex()
+    end)
+    return candidates
+end
+
+-- REPAIRBEAM — лечит союзников в радиусе
 D6_RegisterModule("RepairBeam", {
-    slot = "utility", energyCost = 0, cooldown = 0, range = 0,
+    slot = "utility", energyCost = 0, cooldown = 0, range = 0, passive = true,
     Think = function(npc, ctx)
         if CurTime() < (npc.D6_NextHeal or 0) then return end
         local lo       = npc.D6_Loadout or {}
@@ -495,18 +506,8 @@ D6_RegisterModule("RepairBeam", {
         local radius   = lo.healRadius   or 300
         local amt      = lo.healAmt      or 4
         npc.D6_NextHeal = CurTime() + interval
-        local source=D6_Drones.Get(npc)
-        local candidates={}
-        for _, ally in ipairs(ents.FindInSphere(npc:GetPos(), radius)) do
-            if not IsValid(ally) or ally==npc or not ally.D6_Variant or ally:Health()<=0 then continue end
-            local art=D6_Drones.Get(ally)
-            if not art or (source and art.faction~=source.faction) then continue end
-            local damage=1-ally:Health()/math.max(1,ally:GetMaxHealth())
-            if damage>0 then candidates[#candidates+1]={unit=ally,damage=damage} end
-        end
-        table.sort(candidates,function(a,b) return a.damage>b.damage end)
         local slot=(npc.D6_RepairPort or 0)%2+1
-        for _, candidate in ipairs(candidates) do
+        for _, candidate in ipairs(repairCandidates(npc,radius)) do
             if D6_Patterns.Repair(npc,candidate.unit,slot,amt) then npc.D6_RepairPort=slot;break end
         end
     end,
@@ -514,7 +515,7 @@ D6_RegisterModule("RepairBeam", {
 
 -- SHIELDGENERATOR — регенерирует щит дрона (core, Think-based)
 D6_RegisterModule("ShieldGenerator", {
-    slot = "core", energyCost = 0, cooldown = 0, range = 0,
+    slot = "core", energyCost = 0, cooldown = 0, range = 0, passive = true,
     Think = function(npc, ctx)
         if npc.D6_Shield == nil or npc.D6_ShieldMax == nil then return end
         local last = npc.D6_ShieldLastHit or 0
@@ -753,105 +754,94 @@ D6_RunBehavior["flank"] = function(npc, phys, loadout, target, dist, ct)
     return state == 3
 end
 
--- STANDOFF (artillery): PATROL/HOLD/ATTACK/RETREAT
+-- STANDOFF: hold a firing lane, then shift briefly after the salvo.
 D6_RunBehavior["standoff"] = function(npc, phys, loadout, target, dist, ct)
-    local state   = npc.D6_RoleState
-    local rMin    = loadout.rangeMin    or 1500
-    local rMax    = loadout.rangeMax    or 2500
-    local retDist = loadout.retreatDist or 800
-    local spd     = loadout.speed       or 220
-
-    if state == 1 then
-        if IsValid(target) and dist < 3000 then state = 2 end
-    elseif state == 2 then
-        if not IsValid(target) then state = 1
-        elseif dist < retDist then state = 4
-        elseif dist >= rMin then state = 3 end
-    elseif state == 3 then
-        if not IsValid(target) then state = 1
-        elseif dist < retDist then state = 4
-        elseif dist < rMin then state = 2 end
-    elseif state == 4 then
-        if not IsValid(target) then state = 1
-        elseif dist > retDist * 1.5 then state = 2 end
+    if not IsValid(target) then npc.D6_RoleState=1; return false end
+    local rMin=loadout.rangeMin or 1500
+    local rMax=loadout.rangeMax or 2500
+    local retreat=loadout.retreatDist or 800
+    local speed=loadout.speed or 220
+    local state=dist<retreat and 4 or dist>rMax and 2 or 3
+    npc.D6_RoleState=state
+    local dir=(target:WorldSpaceCenter()-npc:WorldSpaceCenter()):GetNormalized()
+    if state==2 then npc.D6_DesiredVel=dir*speed
+    elseif state==4 then npc.D6_DesiredVel=-dir*speed*1.3
+    elseif ct<(npc.D6_RepositionUntil or 0) then
+        local sign=npc:EntIndex()%2==0 and 1 or -1
+        npc.D6_DesiredVel=dir:Cross(vector_up):GetNormalized()*speed*.58*sign
+    elseif dist<rMin then
+        npc.D6_DesiredVel=-dir*speed*.28
     end
-    npc.D6_RoleState = state
-
-    if IsValid(target) then
-        local dir  = (target:GetPos() - npc:GetPos()):GetNormalized()
-        if state == 2 then
-            npc.D6_DesiredVel = dist > rMax and dir * spd or Vector(0,0,0)
-        elseif state == 3 then
-            local perp = dir:Cross(Vector(0, 0, 1)):GetNormalized()
-            npc.D6_DesiredVel = perp * (spd * 0.4)
-        elseif state == 4 then
-            npc.D6_DesiredVel = -dir * spd * 1.5
-        end
-    end
-    return state == 3
+    return state==3
 end
 
--- SUPPORT: уходит от игроков (атака — через модуль)
+-- SUPPORT: repair an injured wingmate, with an escape route when threatened.
 D6_RunBehavior["support"] = function(npc, phys, loadout, target, dist, ct)
-    if IsValid(target) and dist < 600 then
-        local dir = (target:GetPos() - npc:GetPos()):GetNormalized()
-        npc.D6_DesiredVel = -dir * (loadout.speed or 280)
+    local radius=loadout.healRadius or 300
+    local speed=loadout.speed or 280
+    if IsValid(target) and dist<470 then
+        local dir=(target:WorldSpaceCenter()-npc:WorldSpaceCenter()):GetNormalized()
+        npc.D6_DesiredVel=-dir*speed
+        npc.D6_RoleState=4
+        return false
     end
-    return IsValid(target) and dist < 400  -- слабая самозащита в ближнем бою
+    if ct>=(npc.D6_RepairSeekAt or 0) then
+        local candidate=repairCandidates(npc,math.max(950,radius*3))[1]
+        npc.D6_RepairTarget=candidate and candidate.unit or nil
+        npc.D6_RepairSeekAt=ct+.36
+    end
+    local ally=npc.D6_RepairTarget
+    npc.D6_RoleState=IsValid(ally) and 2 or 1
+    if IsValid(ally) then
+        local point=ally:WorldSpaceCenter()
+        if point:DistToSqr(npc:WorldSpaceCenter())>(radius*.71)^2
+            or not D6_EnemyAI.Clear(npc,npc:WorldSpaceCenter(),point,ally) then
+            npc.D6_DesiredVel=D6_EnemyAI.Investigate(npc,point,speed*.66,ct)
+        end
+    end
+    return false
 end
 
--- ANCHOR (heavy_elite): PATROL/APPROACH/ATTACK/CHARGE
+-- ANCHOR: commit to a straight charge and recover in place.
 D6_RunBehavior["anchor"] = function(npc, phys, loadout, target, dist, ct)
-    local state = npc.D6_RoleState
-    local rMax  = loadout.rangeMax    or 900
-    local spd   = loadout.speed       or 200
-
-    -- Завершение заряда
-    if state == 4 and ct > npc.D6_ChargeEnd then
-        state = 3
-        npc.D6_ChargeCD = ct + (loadout.chargeCD or 8)
-        npc.D6_ChargeOn = false
-        local myPos = npc:GetPos()
-        for _, e in ipairs(ents.FindInSphere(myPos, 100)) do
-            if IsValid(e) and (e:IsPlayer() or e:IsNPC()) and e ~= npc then
-                util.BlastDamage(npc, npc, myPos, 100, 80)
-                npc:EmitSound("ambient/explosions/explode_1.wav", 80, 110)
-                break
+    local rMax=loadout.rangeMax or 900
+    local speed=loadout.speed or 200
+    if npc.D6_ChargeOn then
+        if ct<npc.D6_ChargeEnd then
+            npc.D6_DesiredVelRate=8
+            npc.D6_DesiredVel=npc.D6_ChargeDirection*(loadout.chargeSpeed or 900)
+            return false
+        end
+        npc.D6_ChargeCD=ct+(loadout.chargeCD or 8)
+        npc.D6_ChargeOn=false
+        npc.D6_ChargeRecover=ct+.33
+        local origin=npc:GetPos()
+        local struck=false
+        for _,foe in ipairs(ents.FindInSphere(origin,100)) do
+            if D6_EnemyAI.CanSee(npc,foe,origin) then
+                D6_Wep.DirectDamage(npc,npc,foe,80,DMG_BLAST)
+                struck=true
             end
         end
+        if struck then npc:EmitSound("ambient/explosions/explode_1.wav",80,110) end
     end
-
-    if state ~= 4 then
-        if state == 1 then
-            if IsValid(target) and dist < 2500 then state = 2 end
-        elseif state == 2 then
-            if not IsValid(target) then state = 1
-            elseif dist < rMax then state = 3 end
-        elseif state == 3 then
-            if not IsValid(target) then state = 1
-            elseif dist > rMax * 1.3 then state = 2
-            elseif dist < (loadout.chargeDist or 600) and ct > npc.D6_ChargeCD then
-                state = 4
-                npc.D6_ChargeOn  = true
-                npc.D6_ChargeEnd = ct + (loadout.chargeDur or 0.4)
-            end
-        end
-        npc.D6_RoleState = state
+    if ct<(npc.D6_ChargeRecover or 0) then npc.D6_RoleState=4; return false end
+    if not IsValid(target) then npc.D6_RoleState=1; return false end
+    local dir=(target:WorldSpaceCenter()-npc:WorldSpaceCenter()):GetNormalized()
+    if dist>rMax then
+        npc.D6_RoleState=2
+        npc.D6_DesiredVel=dir*speed
+        return false
     end
-
-    if IsValid(target) then
-        local dir = (target:GetPos() - npc:GetPos()):GetNormalized()
-        if state == 2 then
-            npc.D6_DesiredVel = dir * spd
-        elseif state == 3 then
-            local perp = dir:Cross(Vector(0, 0, 1)):GetNormalized()
-            npc.D6_DesiredVel = (dir * 0.5 + perp * 0.5):GetNormalized() * spd
-        elseif state == 4 then
-            npc.D6_DesiredVelRate = 8  -- charge uses faster lerp rate in legacy mode
-            npc.D6_DesiredVel = dir * (loadout.chargeSpeed or 900)
-        end
+    if dist<(loadout.chargeDist or 600) and ct>(npc.D6_ChargeCD or 0) and D6_EnemyAI.CanSee(npc,target) then
+        npc.D6_RoleState=4
+        npc.D6_ChargeOn=true
+        npc.D6_ChargeEnd=ct+(loadout.chargeDur or .4)
+        npc.D6_ChargeDirection=dir
+        return false
     end
-    return state == 3
+    npc.D6_RoleState=3
+    return true
 end
 
 -- ─── Единый диспетчер ────────────────────────────────────
@@ -871,13 +861,8 @@ hook.Add("Think", "D6_RoleDispatch", function()
         local interceptor = npc.D6_AI == "flank" and loadout.intercept and (not plan or plan.phase ~= "escort")
         local myPos   = npc:GetPos()
         local scanDist = math.max(loadout.rangeMax or 900, 900) * 2
-        local target, dist
-        if interceptor then
-            target = D6_Actors.FindTarget(npc, scanDist, false)
-            dist = IsValid(target) and myPos:Distance(target:WorldSpaceCenter()) or scanDist
-        else
-            target, dist = NearestPlayer(myPos, scanDist)
-        end
+        local target,observed=D6_EnemyAI.Observe(npc,scanDist,ct)
+        local dist=observed and myPos:Distance(observed) or scanDist
         if IsValid(target) and npc.D6_Variant=="arc_elite" and ct>=(npc.D6_BankUpdate or 0) then
             npc.D6_BankUpdate=ct+.056
             D6_Drones.TrackBanks(npc,target:WorldSpaceCenter()+target:GetVelocity()*.075,.056)
@@ -894,6 +879,11 @@ hook.Add("Think", "D6_RoleDispatch", function()
         else
             if npc.D6_Intercept then D6_RunInterceptor(npc, loadout, nil, ct) end
             inAttack = behavior and behavior(npc, phys, loadout, target, dist, ct) or false
+        end
+        if not IsValid(target) and observed and not npc.D6_DesiredVel and npc.D6_AI~="support"
+            and ct>=(npc.D6_ChargeRecover or 0) then
+            npc.D6_RoleState=2
+            npc.D6_DesiredVel=D6_EnemyAI.Investigate(npc,observed,(loadout.speed or 400)*.58,ct)
         end
 
         local fp = npc.D6_PhysProfile or D6_DEFAULT_PHYS
@@ -917,7 +907,7 @@ hook.Add("Think", "D6_RoleDispatch", function()
                     end
                     wander = wander or myPos + Vector(
                         math.Rand(-800, 800), math.Rand(-800, 800), math.Rand(-200, 200))
-                    local path = D6_NavFindPath(myPos, wander)
+                    local path = D6_NavFindPath(myPos, wander, npc)
                     if path then
                         npc.D6_NavPath = path
                         npc.D6_PathIdx = 1
@@ -929,7 +919,7 @@ hook.Add("Think", "D6_RoleDispatch", function()
                 if done then npc.D6_NavPath = nil end
             end
         elseif npc.D6_NavPath then
-            npc.D6_NavPath = nil; npc.D6_PathIdx = nil  -- engaged: abandon patrol path
+            npc.D6_NavPath, npc.D6_PathIdx, npc.D6_RouteGate = nil, nil, nil  -- engaged: abandon patrol path
         end
 
         -- Retreats, charges and coordinated interceptors own their route.
@@ -942,7 +932,8 @@ hook.Add("Think", "D6_RoleDispatch", function()
         if interceptor and npc.D6_DesiredVel then
             local hull = math.max(14, 16*(loadout.scale or 1)*(loadout.collisionScale or 1))
             npc.D6_DesiredVel = D6_Swarm.Avoid(npc, npc.D6_DesiredVel, hull)
-        elseif not interceptor and plan and plan.count > 1 and not npc.D6_ChargeOn then
+        elseif plan and IsValid(target) and plan.target==target and plan.count>1
+            and (npc.D6_AI=="pressure" or npc.D6_AI=="flank") then
             npc.D6_DesiredVel = D6_Swarm.Steering(npc,npc.D6_DesiredVel,fp.maxSpeed)
         else
             D6_AvoidObstacles(npc, fp, ft)
@@ -962,7 +953,7 @@ hook.Add("Think", "D6_RoleDispatch", function()
         D6_FlightControl(npc, fp, phys, ft)
 
         -- Модульный огонь и Think
-        if npc.D6_Modules and IsValid(target) then
+        if npc.D6_Modules then
             for slot, modEntry in pairs(npc.D6_Modules) do
                 if not modEntry then continue end
                 -- Восстановление повреждённого модуля
@@ -977,21 +968,21 @@ hook.Add("Think", "D6_RoleDispatch", function()
                 local def = modEntry.def
                 if not def then continue end
 
-                -- Think (всегда)
-                if def.Think then
+                if def.Think and (def.passive or IsValid(target)) then
                     def.Think(npc, { target = target, dist = dist, ct = ct })
                 end
 
                 -- OnFire: только в фазе атаки, с кулдауном, дальностью, энергией
-                if def.OnFire and inAttack and D6_Swarm.AllowsFire(npc,ct) then
+                if def.OnFire and inAttack and IsValid(target) and D6_Swarm.AllowsFire(npc,ct) then
                     local cd = def.cooldown or 1
                     if ct >= modEntry.lastFire + cd then
-                        if dist <= (def.range or 1000) then
+                        if dist <= (def.range or 1000) and D6_EnemyAI.CanSee(npc,target) then
                             local cost = def.energyCost or 0
                             if npc.D6_ModEnergy >= cost then
                                 npc.D6_ModEnergy  = npc.D6_ModEnergy - cost
                                 modEntry.lastFire = ct
                                 def.OnFire(npc, target, { dist = dist, ct = ct, slot = slot })
+                                if npc.D6_AI=="standoff" then npc.D6_RepositionUntil=ct+1.15 end
                             end
                         end
                     end

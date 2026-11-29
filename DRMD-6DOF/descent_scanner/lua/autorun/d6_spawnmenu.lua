@@ -202,6 +202,18 @@ spawnmenu.AddCreationTab("Abaddon", function()
             end,item.description)
     end
 
+    bar, grid = page(sheet, "Сцены", "icon16/map.png",
+        "Откройте нужную карту в Sandbox. Запуск переносит вас к началу сцены; доступен хозяину или администратору.")
+    action(bar, "Убрать объекты сцены", "d6_scene_clear")
+    for _, scene in ipairs(D6_Scenes or {}) do
+        local selected = scene
+        local row = grid:Add("DButton")
+        row:SetSize(272, 54)
+        row:SetText(selected.title .. "\n" .. selected.map)
+        row:SetTooltip(selected.hint)
+        row.DoClick = function() RunConsoleCommand("d6_scene_start", selected.id) end
+    end
+
     local settings = vgui.Create("DForm",sheet)
     settings:SetName("Обзор")
     settings:CheckBox("Показывать задний обзор","d6_rearview")

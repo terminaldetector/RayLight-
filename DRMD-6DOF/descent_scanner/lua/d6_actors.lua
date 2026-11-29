@@ -89,10 +89,9 @@ hook.Add("OnNPCKilled", "D6_ActorDied", function(ent)
     ent.D6_Dead = true
     ent:StopSound("ambient/energy/zap_loop1.wav")
     A.Unregister(ent)
-    if ent:GetClass() == A.Class then
-        -- RunAI deliberately disables engine schedules, including SCHED_DIE for
-        -- non-ragdoll chassis. Retire only our body after all native death hooks
-        -- have observed it; explicit Workshop NPCs keep their own corpse policy.
+    if ent:GetClass() == A.Class and not ent.D6DestructionEnds then
+        -- If a foreign caller sends a kill notification without our death
+        -- transition, retire the chassis after all hooks have observed it.
         timer.Simple(0, function() if IsValid(ent) then ent:Remove() end end)
     end
 end)

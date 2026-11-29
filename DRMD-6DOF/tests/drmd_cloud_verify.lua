@@ -629,12 +629,13 @@ hook.Add("InitPostEntity", "DRMDCloudVerify", function()
                     local dest, vector = D6_Gates.MoveShot(shot, start, finish, 2, -gate:GetForward()*500, 1)
                     check("13 · phase traversal preserves speed and exits the linked portal",
                         dest and vector and near(vector:Length(), 500, 0.1) and dest:Distance(gate:GetLinkedGate():GetPos()) < 18)
-                    local mins, maxs = bot:GetHull()
+                    local mins, maxs = D6_Spatial.PlayerHull(bot)
                     local center = (mins+maxs)*0.5
                     local mock = {origin = gate:GetPos() + gate:GetForward()*84 - center}
                     function mock:GetOrigin() return self.origin end
                     function mock:SetOrigin(pos) self.origin = pos end
                     local cmd = {value = (-gate:GetForward()):Angle()}
+                    function cmd:CommandNumber() return 101 end
                     function cmd:GetViewAngles() return self.value end
                     function cmd:SetViewAngles(angle) self.value = angle end
                     bot:SetPos(mock.origin)

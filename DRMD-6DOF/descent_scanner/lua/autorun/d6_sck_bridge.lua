@@ -367,7 +367,7 @@ if CLIENT then
     end
 
     hook.Add("PostDrawTranslucentRenderables", "D6_SCKBridge_Render", function(bDepth, bSky)
-        if bDepth or bSky or D6_RearViewPass then return end
+        if bDepth or bSky or (D6_Gates and D6_Gates.Rendering) or D6_RearViewPass then return end
 
         local ply = LocalPlayer()
         if not IsValid(ply) then return end

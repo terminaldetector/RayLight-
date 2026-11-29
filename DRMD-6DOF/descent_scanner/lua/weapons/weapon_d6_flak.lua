@@ -99,16 +99,12 @@ function SWEP:PrimaryAttack()
                     D6_Wep.DirectDamage(owner, b, hitEnt, PELLET_DMG, kin, (hitNormal or -pdir) * 1500)
                 end
                 D6_Wep.SplashDamage(owner, b, hitPos, 0, PELLET_SPLASH, PELLET_RAD, kin, 1800, hitEnt)
-                local ef = EffectData(); ef:SetOrigin(hitPos); ef:SetNormal(hitNormal or -pdir); ef:SetScale(1)
-                util.Effect("cball_bounce", ef)
             end,
         })
     end
 
     D6_Wep.ApplyRecoil(owner, dir, RECOIL)
 
-    local ef = EffectData(); ef:SetOrigin(src); ef:SetNormal(dir); ef:SetScale(1.4)
-    util.Effect("MuzzleFlash", ef)
     owner:EmitSound("weapons/shotgun/shotgun_fire7.wav", 88, 90)
 end
 

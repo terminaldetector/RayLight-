@@ -416,7 +416,7 @@ local function fire(ent, direction, port, missile, damage)
     local shot = D6_Wep.FireProjectile({owner=ply, pos=from, dir=direction, sourceSupport=ent, support=true,
         speed=missile and 850 or 1350, inherit=0, swept=true, physRadius=missile and 4 or 2,
         dmgClass=missile and "explosive" or "kinetic", art=missile and "shot_rocket" or "shot_kinetic",
-        renderAdd=false, life=missile and 3.5 or 1.3,
+        renderAdd=false, muzzleFX=true, life=missile and 3.5 or 1.3,
         steer=missile and function(projectile, pos, velocity, dt)
             if not S.CanUse(ply) or not S.Visible(ply,pos,target,ent) then return velocity end
             local desired=(target:WorldSpaceCenter()-pos):GetNormalized()
@@ -441,7 +441,6 @@ local function fire(ent, direction, port, missile, damage)
     if not shot then return false end
     ent:SetNWFloat("D6_SupportShotAt",CurTime())
     ent:SetNWInt("D6_SupportShotPort",port)
-    D6_Wep.MuzzleFX(from,direction,missile and "explosive" or "kinetic")
     return shot
 end
 
@@ -721,7 +720,7 @@ local function detonate(ent)
             end
         end
     end
-    D6_Wep.MuzzleFX(pos,ent:GetAngles():Forward(),"exotic")
+    D6_Wep.ImpactFX(pos,ent:GetAngles():Up(),"resonator")
     ent:EmitSound("weapons/physcannon/energy_sing_explosion2.wav",78,110)
     return true
 end

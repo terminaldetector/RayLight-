@@ -371,6 +371,7 @@ function SWEP:PrimaryAttack()
     })
 
     if CanHold(tr.Entity) then
+        if D6_Spatial then D6_Spatial.RestorePropGravity(tr.Entity) end
         self.HeldEnt   = tr.Entity
         self.HeldGrabT = CurTime()
         -- Длинная ось пропа смотрит вдоль прицела (ровный «дротик»),

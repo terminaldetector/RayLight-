@@ -53,22 +53,27 @@ local function FireBeam(self, owner)
     local sa  = D6_Wep.ShootAng(owner)
     local src = D6_Wep.MuzzleFor(owner, self:GetClass(), 1, {fwd = 24, up = -4})
     local dir = D6_Wep.Converge(owner, src, sa:Forward())
-    local tr  = D6_Wep.CombatTrace({ start = src, endpos = src + dir * 8000, filter = owner, mask = MASK_SHOT })
+    local tr, outgoing, segments = D6_Gates.TraceBeam(src, dir, 8000, owner)
 
     local dmg = Lerp(charge, MIN_DMG, MAX_DMG)
     if IsValid(tr.Entity) and not tr.Entity:IsWorld() then
-        D6_Wep.DirectDamage(owner, self, tr.Entity, dmg, D6_DAMAGE.energy.dmgType, dir * 600)
+        D6_Wep.DirectDamage(owner, self, tr.Entity, dmg, D6_DAMAGE.energy.dmgType, outgoing * 600)
     end
 
     -- Отдача по разряду (сильнее на полном заряде)
     D6_Wep.ApplyRecoil(owner, dir, RECOIL * (0.4 + 0.6 * charge))
 
     D6_Wep.MarkShot(self, src, 0.55 + charge * 0.6)
-    net.Start("D6_LaserBeam", true)
-        net.WriteVector(src)
-        net.WriteVector(tr.HitPos)
+    for _, segment in ipairs(segments) do
+        local recipients = RecipientFilter()
+        recipients:AddPVS(segment[1])
+        recipients:AddPVS(segment[2])
+        net.Start("D6_LaserBeam", true)
+        net.WriteVector(segment[1])
+        net.WriteVector(segment[2])
         net.WriteFloat(charge)
-    net.SendPVS(src)
+        net.Send(recipients)
+    end
     owner:EmitSound("weapons/physcannon/energy_sing_explosion2.wav", 80, 95 + charge * 30)
 
     self._Charge    = 0

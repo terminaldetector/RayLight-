@@ -12,6 +12,11 @@ end
 
 function ENT:Initialize()
     self:SetRenderBounds(Vector(-8, -56, -66), Vector(8, 56, 66))
+    D6_Gates.Active[self] = true
+end
+
+function ENT:OnRemove()
+    D6_Gates.Active[self] = nil
 end
 
 function ENT:DrawTranslucent()
@@ -20,9 +25,10 @@ function ENT:DrawTranslucent()
     local active = IsValid(self:GetLinkedGate())
     local ink = inks[self:GetPolarity()] or inks[1]
     local creation = self:GetEndsAt() - D6_Gates.lifetime
-    local opening = math.Clamp((CurTime() - creation)*4, 0.14, 1)
-    local fading = math.Clamp((self:GetEndsAt() - CurTime())*0.6, 0, 1)
+    local opening = self:GetAuthored() and 1 or math.Clamp((CurTime() - creation)*4, 0.14, 1)
+    local fading = self:GetAuthored() and 1 or math.Clamp((self:GetEndsAt() - CurTime())*0.6, 0, 1)
     local pulse = math.sin(CurTime()*6)*0.12 + 0.88
+    local window = active and D6_Gates.DrawWindow(self,origin,right,up,ring,segments,opening)
     local prev
     render.SetMaterial(line)
     for i = 0, segments do
@@ -34,7 +40,7 @@ function ENT:DrawTranslucent()
         prev = pos
     end
     render.SetMaterial(glow)
-    render.DrawSprite(origin, 112*opening, 127*opening, Color(ink.r, ink.g, ink.b, (active and 110 or 47)*fading))
+    render.DrawSprite(origin, 112*opening, 127*opening, Color(ink.r, ink.g, ink.b, (window and 8 or (active and 110 or 47))*fading))
     for i = 0, 5 do
         local step = (i*8 + math.floor(CurTime()*14)) % segments
         local pos = origin + right*(ring[step][1]*D6_Gates.width*opening)
