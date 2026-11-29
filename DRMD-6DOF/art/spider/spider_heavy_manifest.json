@@ -624,17 +624,17 @@
   "lods": [
     {
       "input": "spider_heavy_ref.smd",
-      "triangles": 26996,
+      "triangles": 29536,
       "bounds_su": {
         "min": [
-          -108.93,
-          -119.9,
+          -108.55,
+          -120.2,
           -52.0
         ],
         "max": [
-          108.8,
-          119.9,
-          38.288
+          108.55,
+          120.2,
+          38.326
         ]
       },
       "materials": [
@@ -645,24 +645,22 @@
         "spider_char",
         "spider_chrome",
         "spider_frame",
-        "spider_indicator",
-        "spider_iris_cyan",
-        "spider_iris_teal",
-        "spider_iris_white"
+        "spider_optic_cyan",
+        "spider_pupil_cyan"
       ]
     },
     {
       "input": "spider_heavy_lod1.smd",
-      "triangles": 16892,
+      "triangles": 17292,
       "bounds_su": {
         "min": [
-          -108.93,
-          -119.9,
+          -108.55,
+          -120.2,
           -52.0
         ],
         "max": [
-          108.8,
-          119.9,
+          108.55,
+          120.2,
           38.4
         ]
       },
@@ -674,24 +672,22 @@
         "spider_char",
         "spider_chrome",
         "spider_frame",
-        "spider_indicator",
-        "spider_iris_cyan",
-        "spider_iris_teal",
-        "spider_iris_white"
+        "spider_optic_cyan",
+        "spider_pupil_cyan"
       ]
     },
     {
       "input": "spider_heavy_lod2.smd",
-      "triangles": 12708,
+      "triangles": 10828,
       "bounds_su": {
         "min": [
-          -108.93,
-          -119.9,
+          -108.55,
+          -120.2,
           -52.0
         ],
         "max": [
-          108.8,
-          119.9,
+          108.55,
+          120.2,
           38.4
         ]
       },
@@ -702,10 +698,8 @@
         "spider_char",
         "spider_chrome",
         "spider_frame",
-        "spider_indicator",
-        "spider_iris_cyan",
-        "spider_iris_teal",
-        "spider_iris_white"
+        "spider_optic_cyan",
+        "spider_pupil_cyan"
       ]
     }
   ]

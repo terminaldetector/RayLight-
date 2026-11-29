@@ -484,76 +484,72 @@
   "lods": [
     {
       "input": "spider_compact_ref.smd",
-      "triangles": 18172,
+      "triangles": 23132,
       "bounds_su": {
         "min": [
-          -72.1,
-          -69.9,
+          -70.2,
+          -68.6,
           -43.0
         ],
         "max": [
-          73.3,
-          69.9,
+          73.45,
+          68.6,
           29.333
         ]
       },
       "materials": [
-        "spider_amber",
         "spider_bronze",
         "spider_char",
         "spider_chrome",
         "spider_frame",
         "spider_indicator",
-        "spider_iris_dim",
-        "spider_iris_lime",
-        "spider_iris_white",
         "spider_olive",
         "spider_olive_edge",
-        "spider_olive_shadow"
+        "spider_olive_shadow",
+        "spider_optic_lime",
+        "spider_pupil_lime"
       ]
     },
     {
       "input": "spider_compact_lod1.smd",
-      "triangles": 10876,
+      "triangles": 13786,
       "bounds_su": {
         "min": [
-          -72.1,
-          -69.9,
+          -70.2,
+          -68.6,
           -43.0
         ],
         "max": [
-          73.3,
-          69.9,
+          73.45,
+          68.6,
           29.4
         ]
       },
       "materials": [
-        "spider_amber",
         "spider_bronze",
         "spider_char",
         "spider_chrome",
         "spider_frame",
         "spider_indicator",
-        "spider_iris_dim",
-        "spider_iris_lime",
-        "spider_iris_white",
         "spider_olive",
         "spider_olive_edge",
-        "spider_olive_shadow"
+        "spider_olive_shadow",
+        "spider_optic_lime",
+        "spider_pupil_lime"
       ]
     },
     {
       "input": "spider_compact_lod2.smd",
-      "triangles": 7820,
+      "triangles": 7336,
       "bounds_su": {
         "min": [
-          -72.1,
-          -69.9,
+          -70.2,
+          -68.6,
           -43.0
         ],
         "max": [
-          73.3,
-          69.9,
+          73.45,
+          68.6,
           29.4
         ]
       },
@@ -563,12 +559,11 @@
         "spider_chrome",
         "spider_frame",
         "spider_indicator",
-        "spider_iris_dim",
-        "spider_iris_lime",
-        "spider_iris_white",
         "spider_olive",
         "spider_olive_edge",
-        "spider_olive_shadow"
+        "spider_olive_shadow",
+        "spider_optic_lime",
+        "spider_pupil_lime"
       ]
     }
   ]

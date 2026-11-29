@@ -1,0 +1,10 @@
+VertexLitGeneric
+{
+ "$basetexture" "drmd/drmd_finish_spider_optic_cyan"
+ "$model" "1"
+ "$phong" "1"
+ "$basemapalphaphongmask" "1"
+ "$phongexponent" "33"
+ "$phongboost" "0.18"
+ "$phongfresnelranges" "[0.08 0.4 0.8]"
+}
