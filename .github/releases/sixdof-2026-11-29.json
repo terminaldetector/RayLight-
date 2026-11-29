@@ -1,8 +1,8 @@
 {
   "revision": "24c286bd207b09cdd6148ddfa1df9d53c891a4c8",
   "release_tag": "abaddon-2026-11-29-sixdof",
-  "release_id": null,
-  "release_mode": "draft",
+  "release_id": 462674002,
+  "release_mode": "publish",
   "addon_archive": "Abaddon-Spider-GMod.zip",
   "art_archive": "Abaddon-Spider-Blender.zip",
   "art_root": "DRMD-6DOF/art/spider/",
