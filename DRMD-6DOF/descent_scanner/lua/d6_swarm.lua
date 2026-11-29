@@ -6,6 +6,7 @@ local claims = setmetatable({}, {__mode="k"})
 local anchors = {heavy=true, heavy_elite=true, arc_elite=true, rocket_strider=true, plasma_strider=true}
 local priority = {anchor=9, gravity=6, support=4, screen=3, rear=2, flank=1}
 local range, limit = 1450, 8
+local attackPause = .18
 
 local function alive(ent)
     return IsValid(ent) and not ent.D6_Dead and ent:Health()>0
@@ -125,16 +126,39 @@ local function shareState(group, used, now)
         local old=member.plan and member.plan.shared
         if old and old.target==group.target and not used[old] then state=old; break end
     end
-    if not state then state={target=group.target,requests={},turnAt=now+.18} end
+    if not state then state={target=group.target,requests={},turnAt=now+attackPause} end
     used[state]=true
-    state.roster={}
-    for _,member in ipairs(group.members) do state.roster[member.entity]=true end
-    if state.active and not state.roster[state.active] then
-        state.active=nil
-        state.turnAt=math.max(state.turnAt,now+.25)
+
+    -- A warning starts a per-actor claim before the next director tick. Its
+    -- holder must survive roster changes. If two squads merge, prefer an
+    -- existing squad holder and then the earliest committed attack.
+    local roster,holder,chosen={}
+    for _,member in ipairs(group.members) do
+        local ent=member.entity
+        roster[ent]=true
+        local claim=claims[ent]
+        if not claim then continue end
+        if claim.target~=group.target or now>=claim.expires then
+            claims[ent]=nil
+        elseif not chosen or (claim.grouped and not chosen.grouped) or (claim.grouped==chosen.grouped
+            and (claim.committedAt<chosen.committedAt
+                or (claim.committedAt==chosen.committedAt and ent:EntIndex()<holder:EntIndex()))) then
+            holder,chosen=ent,claim
+        end
+    end
+    for ent in pairs(roster) do
+        if ent~=holder then claims[ent]=nil end
     end
     for ent in pairs(state.requests) do
-        if not state.roster[ent] then state.requests[ent]=nil end
+        if not roster[ent] or ent==holder then state.requests[ent]=nil end
+    end
+    if chosen then
+        chosen.grouped=#group.members>1
+        state.active,state.untilTime=holder,chosen.expires
+        state.turnAt=chosen.expires+attackPause
+    elseif state.active then
+        if not roster[state.active] then state.turnAt=math.max(state.turnAt,now+.25) end
+        state.active,state.untilTime=nil,nil
     end
     return state
 end
@@ -196,7 +220,7 @@ function S.ReserveAttack(ent, target, now, duration)
     if not plan or plan.count<2 then
         local claim=claims[ent]
         if claim and now<claim.expires then return claim.target==target and now+duration<=claim.expires end
-        claims[ent]={target=target,expires=now+duration}
+        claims[ent]={target=target,expires=now+duration,committedAt=now,grouped=false}
         return true
     end
     if plan.target~=target or now<(plan.regroup or 0) then return false end
@@ -216,8 +240,8 @@ function S.ReserveAttack(ent, target, now, duration)
     end
     state.requests[ent]=nil
     state.active,state.untilTime=ent,now+duration
-    claims[ent]={target=target,expires=state.untilTime}
-    state.turnAt=state.untilTime+.18
+    claims[ent]={target=target,expires=state.untilTime,committedAt=now,grouped=true}
+    state.turnAt=state.untilTime+attackPause
     return true
 end
 
@@ -229,7 +253,7 @@ function S.ReleaseAttack(ent, now)
     state.requests[ent]=nil
     if state.active==ent then
         state.active=nil
-        state.turnAt=now+.18
+        state.turnAt=now+attackPause
     end
 end
 

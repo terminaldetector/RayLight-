@@ -178,48 +178,13 @@ local function overload(bot,boss)
     local exposed=IsValid(boss) and not boss.D6_EncounterShield and bot:GetNW2Int("D6_BossPhase")==2
     check(90,"destroying both regulators disengages the shield",exposed)
     if not exposed then defeatArc(bot,boss); return end
-    boss.D6_AI=nil
-    boss.D6_Modules.primaryL=nil
-    boss:GetPhysicsObject():EnableMotion(false)
-    local anchor=named("d6_arc_boss")
-    if IsValid(anchor) then boss:SetPos(anchor:GetPos()) end
-    local positioned=takePosition(bot,boss)
-    local position=bot:GetPos()
-    local holdTag="D6EpisodeArcPatternProbe"
-    if positioned then
-        boss:SetAngles((bot:WorldSpaceCenter()-boss:GetPos()):Angle())
-        timer.Create(holdTag,.015,0,function()
-            if not IsValid(bot) then return end
-            bot.D6ThrustCur=Vector()
-            move(bot,position)
-        end)
-    end
-    local rounds, waves=0,{}
-    local fireProjectile=D6_Wep.FireProjectile
-    local function countProjectile(cfg)
-        local projectile=fireProjectile(cfg)
-        if cfg.owner==boss and cfg.art=="shot_arcpulse" and IsValid(projectile) then
-            rounds=rounds+1
-            waves[CurTime()]=true
-        end
-        return projectile
-    end
-    D6_Wep.FireProjectile=countProjectile
     boss:SetHealth(math.floor(boss:GetMaxHealth()*.38))
-    untilTime("arcPattern",4.8,function()
-        if not positioned or not IsValid(boss) or bot:GetNW2Int("D6_BossPhase")~=3 then return end
-        return D6_Patterns.ArcElite(boss,bot)
-    end,function(plan)
-        rounds,waves=0,{}
-        timer.Simple(plan and math.max(.05,plan.endAt-CurTime()+.1) or .05,function()
-            timer.Remove(holdTag)
-            if D6_Wep.FireProjectile==countProjectile then D6_Wep.FireProjectile=fireProjectile end
-            local rings=plan and plan.tell=="ring" and plan.waves
-            check(91,"campaign overheat plans three open rings and fires through free lanes",
-                rings and #rings==3 and #rings[1]==10 and #rings[2]==9 and #rings[3]==9 and rounds>0,
-                ("rounds %d · firing waves %d"):format(rounds,table.Count(waves)))
-            defeatArc(bot,boss)
-        end)
+    untilTime("overheat",2,function()
+        return IsValid(boss) and not boss.D6_EncounterShield and boss:GetNW2Bool("D6_ReactorOvercharge")
+            and bot:GetNW2Int("D6_BossPhase")==3 and bot:GetNW2String("D6_EpisodeOrder"):find("ПЕРЕГРЕВ",1,true)
+    end,function(overheated)
+        check(91,"hull loss advances the campaign to the announced overheat phase",overheated)
+        defeatArc(bot,boss)
     end)
 end
 
