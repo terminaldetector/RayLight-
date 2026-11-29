@@ -421,6 +421,7 @@ hook.Add("Tick","D6_GateRigidBodies",function()
             body:SetPos(dest-offset)
             body:SetVelocity(G.Rotate(state.velocity,old,new))
             if class == "d6_combat_drone" then
+                if D6_Attitude then D6_Attitude.OnPortal(ent,angle) end
                 for _, key in ipairs({"D6_Vel","D6_DesiredVel","D6_ThrustCur"}) do
                     if ent[key] then ent[key] = G.Rotate(ent[key],old,new) end
                 end
@@ -428,6 +429,7 @@ hook.Add("Tick","D6_GateRigidBodies",function()
                     ent.D6_PathIdx = (ent.D6_PathIdx or 1)+1
                     ent.D6_RouteGate = nil
                 end
+                hook.Run("D6_DroneCrossedGate",ent)
             end
             body:AddAngleVelocity(state.spin-body:GetAngleVelocity())
             body:Wake()

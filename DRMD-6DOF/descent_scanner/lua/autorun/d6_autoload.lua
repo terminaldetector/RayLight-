@@ -66,6 +66,7 @@ if SERVER then
     TryInclude("d6_loadout.lua")
     TryInclude("d6_swarm.lua")
     TryInclude("d6_gravity.lua")
+    TryInclude("d6_attitude.lua")
     TryInclude("d6_ai.lua")
     TryInclude("d6_frags.lua")        -- экспортирует глобальный D6_Explode
     TryInclude("d6_patterns.lua")
