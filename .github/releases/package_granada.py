@@ -227,10 +227,11 @@ def compose(config, source, inputs, out, go):
           "README download links do not match the versioned release assets")
     executable, native = unpack_input(config, source, inputs)
     if config["launcher"].get("require_pinned_vcs"):
+        launcher_revision = config["launcher"]["head_revision"]
         metadata = subprocess.check_output((go, "version", "-m", executable), text=True)
-        check(f"\tbuild\tvcs.revision={revision}" in metadata.splitlines()
+        check(f"\tbuild\tvcs.revision={launcher_revision}" in metadata.splitlines()
               and "\tbuild\tvcs.modified=false" in metadata.splitlines(),
-              "Launcher executable does not identify the clean merged revision")
+              "Launcher executable does not identify the clean pinned launcher revision")
     out.mkdir(parents=True, exist_ok=True)
     subprocess.run(
         ("python3", source / ROOT / "tools/package_windows.py", "--out", out, "--go", go,
