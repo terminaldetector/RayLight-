@@ -95,6 +95,11 @@ do
     RegNPC("d6_npc_hopper", "Hopper V1", "d6_hopper",
         "models/drmd/hopper_v1.mdl", "Half-Life: Abaddon / Боссы", true)
 
+    RegNPC("d6_npc_spider_compact", "Паук-засадник", "d6_spider_turret",
+        "models/drmd/spider_compact.mdl", "Half-Life: Abaddon / Альянс", true)
+    RegNPC("d6_npc_spider_heavy", "Паук-заградитель", "d6_spider_turret",
+        "models/drmd/spider_heavy.mdl", "Half-Life: Abaddon / Альянс", true)
+
     for role, name in pairs(D6_Session.Resistance) do
         RegNPC("d6_npc_" .. role, name, "npc_cscanner", "models/combine_scanner.mdl", "Half-Life: Abaddon / Сопротивление")
     end
@@ -192,7 +197,26 @@ function D6_Session.SpawnHopper(ply, position)
     return boss
 end
 
-local function spawnUnit(ply, variant, position)
+function D6_Session.SpawnSpider(ply, form, trace, forward)
+    if not D6_Session.IsArena() or not IsValid(ply) or not ply:IsPlayer() then return end
+    if (form ~= 1 and form ~= 2) or not trace or not trace.Hit or trace.HitSky then return end
+    local spider = ents.Create("d6_spider_turret")
+    if not IsValid(spider) then return end
+    spider:SetSpiderForm(form)
+    if not spider:TryPlace(trace.HitPos, trace.HitNormal, forward or ply:EyeAngles():Forward()) then
+        spider:Remove()
+        return
+    end
+    spider:Spawn()
+    if not IsValid(spider) or spider:IsMarkedForDeletion() then return end
+    spider:Activate()
+    return spider
+end
+
+local function spawnUnit(ply, variant, position, trace)
+    if variant == "spider_compact" or variant == "spider_heavy" then
+        return D6_Session.SpawnSpider(ply, variant == "spider_compact" and 1 or 2, trace)
+    end
     if variant == "hopper" then return D6_Session.SpawnHopper(ply, position) end
     if basic[variant] and SpawnEnemyDrone then
         return SpawnEnemyDrone(ply, "npc_cscanner", variant, position)
@@ -236,7 +260,7 @@ concommand.Add("d6_spawn_unit", function(ply, _, args)
             position = trace.HitPos+trace.HitNormal*80
                 + Vector(math.sin(angle)*group.radius, math.cos(angle)*group.radius, group.up)
         end
-        local ok, entity = pcall(spawnUnit, ply, kind, position)
+        local ok, entity = pcall(spawnUnit, ply, kind, position, trace)
         if not ok then
             ErrorNoHalt("[Abaddon] Unit spawn failed: "..kind..": "..tostring(entity).."\n")
         elseif IsValid(entity) then

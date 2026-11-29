@@ -1,0 +1,7 @@
+"abaddon_spider"
+{
+    "base"       "sandbox"
+    "title"      "Abaddon: Spider Turret"
+    "category"   "pve"
+    "menusystem" "1"
+}

@@ -19,6 +19,7 @@ local profile = CreateConVar("d6_profile", "auto", FCVAR_ARCHIVE + FCVAR_REPLICA
     "Abaddon profile: auto, campaign, arena")
 
 function D6_Session.Resolve(map, gamemode, configured)
+    if gamemode == "abaddon_spider" then return "arena" end
     configured = string.lower(configured or "auto")
     if configured == "arena" or configured == "campaign" then return configured end
     map = string.lower(map or "")
