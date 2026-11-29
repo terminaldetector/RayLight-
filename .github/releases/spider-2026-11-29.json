@@ -1,8 +1,8 @@
 {
   "revision": "5a30b28e8699e5f9ee902cc88799d39753f32b11",
   "release_tag": "abaddon-2026-11-29-spider",
-  "release_id": null,
-  "release_mode": "draft",
+  "release_id": 462605679,
+  "release_mode": "publish",
   "addon_archive": "Abaddon-Spider-GMod.zip",
   "art_archive": "Abaddon-Spider-Blender.zip",
   "art_root": "DRMD-6DOF/art/spider/",
@@ -79,7 +79,8 @@
     "input_git_objects": {
       "DRMD-6DOF/launcher": "586ef0ca7d65ca658e80efb76a0cfd2b3ee0f1a2",
       ".github/workflows/abaddon-windows.yml": "20144dfd9073667eb2d263e6120f921bbe0e42e3"
-    }
+    },
+    "exe_sha256": "c24feb50e52709707849d5d8c51bf60e8220b7af986597c85a5ef67d0ca9df82"
   },
   "native": {
     "id": 15316901395,
