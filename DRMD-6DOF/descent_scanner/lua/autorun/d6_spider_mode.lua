@@ -53,7 +53,9 @@ if CLIENT then
         local form = spider:GetSpiderForm() == 2 and "Заградитель" or "Засадник"
         draw.SimpleTextOutlined(form .. "   " .. spider:Health() .. " / " .. spider:GetMaxHealth(),
             "Trebuchet24", x, ScrH()-72, color_white, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER, 1, color_black)
-        draw.SimpleTextOutlined("WASD · шаг    ЛКМ · огонь    E · выход", "DermaDefaultBold",
+        local help = spider:GetNW2Bool("D6_SpiderRematch") and "R · новый поединок    E · выход"
+            or "WASD · шаг    ЛКМ · огонь    E · выход"
+        draw.SimpleTextOutlined(help, "DermaDefaultBold",
             x, ScrH()-47, color_white, TEXT_ALIGN_CENTER, TEXT_ALIGN_CENTER, 1, color_black)
     end)
     return
@@ -81,7 +83,9 @@ end
 
 local function startEncounter(ply, state)
     if not IsValid(ply) or ply.D6SpiderSession ~= state or not IsValid(state.spider) then return end
+    if IsValid(state.enemy) then return end
     local spider = state.spider
+    spider:SetNW2Bool("D6_SpiderRematch", false)
     local normal, forward = spider:GetSurfaceNormal(), spider:GetSurfaceForward()
     local right = forward:Cross(normal)
     local form = spider:GetSpiderForm() == 1 and 2 or 1
@@ -91,14 +95,15 @@ local function startEncounter(ply, state)
         if IsValid(enemy) then
             state.enemy = enemy
             enemy:CallOnRemove("D6_SpiderDuel", function(unit)
-                if IsValid(ply) and ply.D6SpiderSession == state and unit:Health() <= 0 then
-                    ply:ChatPrint("[Abaddon] Паук Альянса уничтожен.")
-                end
+                if not IsValid(ply) or ply.D6SpiderSession ~= state or not IsValid(spider) then return end
+                spider:SetNW2Bool("D6_SpiderRematch", true)
+                if unit:Health() <= 0 then ply:ChatPrint("[Abaddon] Паук Альянса уничтожен. R — новый поединок.") end
             end)
             return
         end
     end
-    ply:ChatPrint("[Abaddon] Рядом нет площадки для противника. Вызовите паука в Q → Abaddon → Юниты.")
+    spider:SetNW2Bool("D6_SpiderRematch", true)
+    ply:ChatPrint("[Abaddon] Перейдите к свободной площадке и нажмите R для вызова противника.")
 end
 
 function M.Enter(ply, form, trace)
@@ -174,6 +179,13 @@ hook.Add("StartCommand", "D6_SpiderInput", function(ply, cmd)
         return
     end
     state.useHeld = use
+    local reload = cmd:KeyDown(IN_RELOAD)
+    if reload and not state.reloadHeld and spider:GetNW2Bool("D6_SpiderRematch")
+        and CurTime() >= (state.nextRetry or 0) then
+        state.nextRetry = CurTime()+1
+        startEncounter(ply, state)
+    end
+    state.reloadHeld = reload
     local heading, right, aim = viewBasis(spider, cmd:GetViewAngles())
     local movement = heading * cmd:GetForwardMove() + right * cmd:GetSideMove()
     if movement:LengthSqr() > 1 then movement:Normalize() end
