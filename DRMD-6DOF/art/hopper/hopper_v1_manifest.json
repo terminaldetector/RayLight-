@@ -147,22 +147,22 @@
       "input": "hopper_v1_ref.smd",
       "triangles": 33220,
       "materials": [
-        "black_steel",
-        "edge",
-        "frame",
         "hopper_amber",
+        "hopper_black_steel",
         "hopper_char",
+        "hopper_edge",
         "hopper_emitter_dark",
+        "hopper_emitter_hot",
         "hopper_emitter_lens",
         "hopper_emitter_red",
+        "hopper_frame",
         "hopper_red",
         "hopper_red_lip",
         "hopper_shell",
         "hopper_shell_alt",
         "hopper_shell_lip",
-        "hot",
-        "steel",
-        "turned_steel"
+        "hopper_steel",
+        "hopper_turned_steel"
       ],
       "bounds_su": {
         "min": [
@@ -181,22 +181,22 @@
       "input": "hopper_v1_lod1.smd",
       "triangles": 12920,
       "materials": [
-        "black_steel",
-        "edge",
-        "frame",
         "hopper_amber",
+        "hopper_black_steel",
         "hopper_char",
+        "hopper_edge",
         "hopper_emitter_dark",
+        "hopper_emitter_hot",
         "hopper_emitter_lens",
         "hopper_emitter_red",
+        "hopper_frame",
         "hopper_red",
         "hopper_red_lip",
         "hopper_shell",
         "hopper_shell_alt",
         "hopper_shell_lip",
-        "hot",
-        "steel",
-        "turned_steel"
+        "hopper_steel",
+        "hopper_turned_steel"
       ],
       "bounds_su": {
         "min": [
@@ -215,22 +215,22 @@
       "input": "hopper_v1_lod2.smd",
       "triangles": 10262,
       "materials": [
-        "black_steel",
-        "edge",
-        "frame",
         "hopper_amber",
+        "hopper_black_steel",
         "hopper_char",
+        "hopper_edge",
         "hopper_emitter_dark",
+        "hopper_emitter_hot",
         "hopper_emitter_lens",
         "hopper_emitter_red",
+        "hopper_frame",
         "hopper_red",
         "hopper_red_lip",
         "hopper_shell",
         "hopper_shell_alt",
         "hopper_shell_lip",
-        "hot",
-        "steel",
-        "turned_steel"
+        "hopper_steel",
+        "hopper_turned_steel"
       ],
       "bounds_su": {
         "min": [

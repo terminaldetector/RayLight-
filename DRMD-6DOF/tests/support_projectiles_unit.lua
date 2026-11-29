@@ -85,6 +85,8 @@ assert(load(recoil,"@d6_weapon_core.lua:ApplyRecoil"))()
 local fire=assert(core:match('(function D6_Wep.FireProjectile.-)\n    %-%- ── Хелперы'))
 -- Constructor dependencies are the same upvalues it has in the real module.
 assert(load("local tracked,shotMesh={},{}\n"..fire,"@d6_weapon_core.lua:FireProjectile"))()
+local markShot=assert(core:match('(local ordinaryPrimary.-)\n    function D6_Wep.TrySpend'))
+assert(load(markShot,"@d6_weapon_core.lua:MarkShot"))()
 D6_Arsenal={NativeModel=function() return "models/test.mdl" end}
 
 local wallFraction, portalFraction, supportFraction, mode = 1, nil, nil, nil
@@ -160,6 +162,29 @@ function owner:IsPlayer() return true end
 function owner:GetActiveWeapon() activeQueries=activeQueries+1; return {valid=true,GetClass=function() return "weapon_d6_bfg" end} end
 function owner:GetShootPos() return Vector() end
 function owner:EmitSound() end
+
+-- The actual constructor and MarkShot share this dispatch. The support unit
+-- independently checks payment and cooldown in the real OnPrimaryShot handler.
+local primary={valid=true,class="weapon_d6_mg",marks={}}
+function primary:GetClass() return self.class end
+function primary:GetOwner() return owner end
+function primary:SetNWFloat(key,value) self.marks[key]=value end
+function primary:SetNWVector(key,value) self.marks[key]=value end
+local autoCalls, autoOwner=0,nil
+supports.OnPrimaryShot=function(pilot) autoCalls,autoOwner=autoCalls+1,pilot end
+local primaryCfg={owner=owner,weapon=primary,pos=Vector(4,0,0),dir=Vector(1,0,0),speed=100,
+    dmgClass="kinetic",swept=true}
+local regular=D6_Wep.FireProjectile(primaryCfg)
+check(IsValid(regular) and regular.D6_IsProjectile and primary.marks.D6_ShotAt==CurTime()
+    and autoCalls==1 and autoOwner==owner,"successful ordinary projectile marks the real shot and requests Cassette once")
+local create=ents.Create
+ents.Create=function() return nil end
+check(not D6_Wep.FireProjectile(primaryCfg) and autoCalls==1,"failed projectile creation cannot request Cassette")
+ents.Create=create
+primary.class="weapon_d6_heavy"
+check(IsValid(D6_Wep.FireProjectile(primaryCfg)) and autoCalls==1,"successful nonordinary shot cannot request Cassette")
+supports.OnPrimaryShot=nil
+
 reset()
 local sourceSupport={valid=true}
 local taggedOwner,taggedClass

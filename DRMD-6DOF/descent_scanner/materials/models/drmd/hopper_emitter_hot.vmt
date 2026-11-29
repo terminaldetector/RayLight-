@@ -1,0 +1,5 @@
+UnlitGeneric
+{
+ "$basetexture" "drmd/drmd_finish_hopper_emitter_hot"
+ "$model" "1"
+}

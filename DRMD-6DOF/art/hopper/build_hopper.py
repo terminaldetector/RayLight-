@@ -7,6 +7,7 @@ from dataclasses import dataclass
 import json
 import math
 from pathlib import Path
+from struct import pack_into, unpack_from
 
 
 FLOOR_Z = 0.
@@ -23,16 +24,31 @@ LEGS = (
     ("rr", -1, -1),
 )
 MATERIALS = {
-    "hopper_shell": ("siege_plate", (122, 73, 161), False),
-    "hopper_shell_alt": ("arc_shell", (107, 63, 144), False),
-    "hopper_shell_lip": ("siege_plate", (79, 48, 106), False),
-    "hopper_red": ("siege_plate", (153, 47, 50), False),
-    "hopper_red_lip": ("siege_plate", (102, 32, 34), False),
-    "hopper_amber": ("coating", (236, 154, 35), False),
-    "hopper_char": ("turned_steel", (33, 30, 38), False),
-    "hopper_emitter_red": (None, (255, 45, 25), True),
-    "hopper_emitter_dark": (None, (128, 15, 13), True),
-    "hopper_emitter_lens": (None, (255, 237, 193), True),
+    # Granada establishes the violet/red/amber relationships. D6 finish maps supply only wear.
+    "hopper_shell": ("siege_plate", (80, 23, 154), False),
+    "hopper_shell_alt": ("arc_shell", (64, 17, 126), False),
+    "hopper_shell_lip": ("siege_plate", (41, 17, 78), False),
+    "hopper_red": ("siege_plate", (166, 24, 24), False),
+    "hopper_red_lip": ("siege_plate", (104, 15, 23), False),
+    "hopper_amber": ("coating", (224, 157, 23), False),
+    "hopper_char": ("turned_steel", (24, 21, 28), False),
+    "hopper_black_steel": ("turned_steel", (40, 37, 46), False),
+    "hopper_edge": ("alloy", (89, 83, 94), False),
+    "hopper_frame": ("alloy", (47, 42, 51), False),
+    "hopper_steel": ("alloy", (69, 65, 76), False),
+    "hopper_turned_steel": ("turned_steel", (104, 98, 113), False),
+    "hopper_emitter_red": (None, (247, 23, 13), True),
+    "hopper_emitter_dark": (None, (114, 10, 15), True),
+    "hopper_emitter_hot": (None, (243, 119, 23), True),
+    "hopper_emitter_lens": (None, (255, 231, 177), True),
+}
+MATERIAL_ALIASES = {
+    "black_steel": "hopper_black_steel",
+    "edge": "hopper_edge",
+    "frame": "hopper_frame",
+    "hot": "hopper_emitter_hot",
+    "steel": "hopper_steel",
+    "turned_steel": "hopper_turned_steel",
 }
 BONES = [("root", -1), ("shell", 0), ("emitter", 1)]
 for label, _, _ in LEGS:
@@ -257,7 +273,7 @@ class Mesh:
             axis = max(range(3), key=lambda i: abs(normal[i]))
             u, v = ((1, 2), (0, 2), (0, 1))[axis]
             uv = tuple((p[u] / 92, -p[v] / 92) for p in positions)
-        self.faces.append(Face(material, part, tuple(positions), tuple(normals), tuple(uv)))
+        self.faces.append(Face(MATERIAL_ALIASES.get(material, material), part, tuple(positions), tuple(normals), tuple(uv)))
 
     def quad(self, part, material, positions, normals=None, uv=None):
         for indices in ((0, 1, 2), (0, 2, 3)):
@@ -738,14 +754,79 @@ def write_qc(path):
     path.write_text("\n".join(lines) + "\n", encoding="ascii")
 
 
-def write_materials(path):
+TEXTURE_SIZE = 256
+FINISHES = Path(__file__).resolve().parents[2] / "descent_scanner" / "materials" / "drmd"
+
+
+def half_mip(pixels, size):
+    """Downsample one square RGBA8888 mip without introducing a neutral alternate color."""
+    step = size * 4
+    mip = bytearray(size * size)
+    dst = 0
+    for y in range(0, size, 2):
+        row = y * step
+        for x in range(0, step, 8):
+            i = row + x
+            for channel in range(4):
+                j = i + channel
+                mip[dst] = (pixels[j] + pixels[j + 4] + pixels[j + step] + pixels[j + step + 4] + 2) // 4
+                dst += 1
+    return bytes(mip)
+
+
+def read_finish(finish):
+    path = FINISHES / f"drmd_finish_{finish}.vtf"
+    raw = path.read_bytes()
+    signature, major, minor, header, size, height, _, frames, _ = unpack_from("<4sIIIHHIHH", raw)
+    encoding, _, _, thumb_w, thumb_h, depth = unpack_from("<IBIBBH", raw, 52)
+    if (signature, major, minor, size, frames, encoding, thumb_w, thumb_h, depth) != (
+        b"VTF\0", 7, 2, height, 1, 0, 0, 0, 1,
+    ) or size not in (TEXTURE_SIZE, TEXTURE_SIZE * 2) or len(raw) < header + size * size * 4:
+        raise ValueError(f"Invalid D6 finish {path.name}")
+    pixels = raw[-size * size * 4:]
+    return half_mip(pixels, size) if size != TEXTURE_SIZE else pixels
+
+
+def paint_finish(neutral, pigment):
+    """Borrow D6 scratches and pits, while the pigments live in the actual albedo."""
+    rgba = bytearray(len(neutral))
+    for i in range(0, len(neutral), 4):
+        r, g, b = neutral[i:i + 3]
+        luma = (r * 54 + g * 183 + b * 19) / 256
+        contrast = max(.62, min(1.09, .98 + (luma - 210) / 255))
+        wear = min(.17, max(0., (r - b - 16) / 240))
+        for c, chip in enumerate((92, 61, 51)):
+            rgba[i + c] = round(pigment[c] * contrast * (1 - wear) + chip * wear)
+        rgba[i + 3] = 255
+    return bytes(rgba)
+
+
+def texture_vtf(rgba, size, rgb):
+    """The existing D6 runtime format, VTF 7.2 RGBA8888, with one full mip chain."""
+    levels = size.bit_length()
+    header = bytearray(80)
+    pack_into("<4sIIIHHIHH", header, 0, b"VTF\0", 7, 2, len(header), size, size, 0, 1, 0)
+    pack_into("<3f", header, 32, *(x / 255 for x in rgb))
+    pack_into("<fIBIBBH", header, 48, 1., 0, levels, 0xffffffff, 0, 0, 1)
+    mips = [rgba]
+    while size > 1:
+        mips.append(half_mip(mips[-1], size))
+        size //= 2
+    return bytes(header) + b"".join(reversed(mips))
+
+
+def write_materials(path, textures):
     path.mkdir(parents=True, exist_ok=True)
+    textures.mkdir(parents=True, exist_ok=True)
+    finishes = {finish: read_finish(finish) for finish in sorted({f for f, _, _ in MATERIALS.values() if f})}
     for name, (finish, rgb, emissive) in MATERIALS.items():
-        tint = " ".join(f"{x / 255:.4f}" for x in rgb)
-        base = f"drmd/drmd_finish_{finish}" if finish else "vgui/white"
+        base = f"drmd_finish_{name}"
+        size = TEXTURE_SIZE if finish else 16
+        rgba = paint_finish(finishes[finish], rgb) if finish else bytes((*rgb, 255)) * (size * size)
+        (textures / f"{base}.vtf").write_bytes(texture_vtf(rgba, size, rgb))
         shader = "UnlitGeneric" if emissive else "VertexLitGeneric"
         (path / f"{name}.vmt").write_text(
-            f'{shader}\n{{\n "$basetexture" "{base}"\n "$color" "[{tint}]"\n}}\n', encoding="ascii")
+            f'{shader}\n{{\n "$basetexture" "drmd/{base}"\n "$model" "1"\n}}\n', encoding="ascii")
 
 
 def point_bounds(points):
@@ -754,11 +835,11 @@ def point_bounds(points):
             "max": [round(max(column), 3) for column in columns]}
 
 
-def build(out, material_dir):
+def build(out, material_dir, texture_dir):
     out.mkdir(parents=True, exist_ok=True)
     (out / "anims").mkdir(exist_ok=True)
     if material_dir is not None:
-        write_materials(material_dir)
+        write_materials(material_dir, texture_dir)
     animation = list(frames())
     for name, _, poses in animation:
         write_smd(out / "anims" / f"{name}.smd", poses)
@@ -791,6 +872,13 @@ def build(out, material_dir):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, default=Path(__file__).parent)
-    parser.add_argument("--material-dir", type=Path, help="Install Hopper tint VMTs to this material directory")
+    parser.add_argument("--material-dir", type=Path, help="Write Hopper VMTs to this directory")
+    parser.add_argument("--texture-dir", type=Path, help="Write Hopper VTFs here instead of inferring the addon path")
     args = parser.parse_args()
-    build(args.out, args.material_dir)
+    if args.material_dir and not args.texture_dir:
+        if args.material_dir.name != "drmd" or args.material_dir.parent.name != "models":
+            parser.error("Use --texture-dir when --material-dir does not end in models/drmd")
+        args.texture_dir = args.material_dir.parent.parent / "drmd"
+    if args.texture_dir and not args.material_dir:
+        parser.error("--texture-dir also requires --material-dir")
+    build(args.out, args.material_dir, args.texture_dir)

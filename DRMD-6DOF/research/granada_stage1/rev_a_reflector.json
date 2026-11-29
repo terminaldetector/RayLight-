@@ -1,0 +1,505 @@
+{
+  "rom_sha256": "75d47feae6e52ca4d64eb78bb4be0f2b53f9be7c1d64e83dddc8654762217d37",
+  "rom_revision": "Granada (Japan, USA) (En) (Rev A)",
+  "emulator": "Stable Retro 1.0.1 / Genesis Plus GX",
+  "video_fps": 59.92274340431231,
+  "stage": 1,
+  "units": {
+    "coordinates": "world pixels; rounded to 0.001",
+    "relative_frame": "0 is the first frame after shared input; -1 is the preceding sample"
+  },
+  "shared_input_from_power_on": [
+    {
+      "frames": 481,
+      "buttons": []
+    },
+    {
+      "frames": 3,
+      "buttons": [
+        "START"
+      ]
+    },
+    {
+      "frames": 240,
+      "buttons": []
+    },
+    {
+      "frames": 3,
+      "buttons": [
+        "START"
+      ]
+    },
+    {
+      "frames": 240,
+      "buttons": []
+    },
+    {
+      "frames": 3,
+      "buttons": [
+        "START"
+      ]
+    },
+    {
+      "frames": 180,
+      "buttons": []
+    },
+    {
+      "frames": 270,
+      "buttons": [
+        "UP",
+        "A"
+      ]
+    },
+    {
+      "frames": 34,
+      "buttons": [
+        "LEFT",
+        "A"
+      ]
+    },
+    {
+      "frames": 100,
+      "buttons": [
+        "UP",
+        "A"
+      ]
+    },
+    {
+      "frames": 128,
+      "buttons": [
+        "RIGHT",
+        "A"
+      ]
+    },
+    {
+      "frames": 55,
+      "buttons": [
+        "DOWN",
+        "A"
+      ]
+    },
+    {
+      "frames": 100,
+      "buttons": [
+        "RIGHT",
+        "A"
+      ]
+    },
+    {
+      "frames": 16,
+      "buttons": [
+        "DOWN"
+      ]
+    },
+    {
+      "frames": 10,
+      "buttons": [
+        "RIGHT"
+      ]
+    },
+    {
+      "frames": 20,
+      "buttons": [
+        "DOWN"
+      ]
+    },
+    {
+      "frames": 70,
+      "buttons": []
+    },
+    {
+      "frames": 2,
+      "buttons": []
+    },
+    {
+      "frames": 2,
+      "buttons": [
+        "DOWN",
+        "LEFT"
+      ]
+    }
+  ],
+  "reflector": {
+    "object_type": 49,
+    "ram_base": "0xFF8000",
+    "rom_handler": "0xC1F4",
+    "charge_address": "0xFF800C",
+    "logical_tick_address": "0xFFB30C"
+  },
+  "branches": {
+    "control": {
+      "input": [
+        {
+          "frames": 570,
+          "buttons": []
+        }
+      ],
+      "detected_projectile_spawns": 0,
+      "charge_always_zero": true,
+      "player_position_constant": true,
+      "samples": [
+        {
+          "relative_frame": -1,
+          "logical_tick": 421,
+          "player_xy": [
+            1309.171875,
+            1270.828125
+          ],
+          "reflector_xy": [
+            1295.031,
+            1268.312
+          ],
+          "reflector_hp": 27,
+          "charge": 0
+        },
+        {
+          "relative_frame": 90,
+          "logical_tick": 467,
+          "player_xy": [
+            1309.171875,
+            1270.828125
+          ],
+          "reflector_xy": [
+            1215.406,
+            1259.344
+          ],
+          "reflector_hp": 24,
+          "charge": 0
+        },
+        {
+          "relative_frame": 300,
+          "logical_tick": 572,
+          "player_xy": [
+            1309.171875,
+            1270.828125
+          ],
+          "reflector_xy": [
+            1307.625,
+            1247.281
+          ],
+          "reflector_hp": 24,
+          "charge": 0
+        },
+        {
+          "relative_frame": 509,
+          "logical_tick": 676,
+          "player_xy": [
+            1309.171875,
+            1270.828125
+          ],
+          "reflector_xy": [
+            1320.906,
+            1271.625
+          ],
+          "reflector_hp": 19,
+          "charge": 0
+        },
+        {
+          "relative_frame": 569,
+          "logical_tick": 706,
+          "player_xy": [
+            1309.171875,
+            1270.828125
+          ],
+          "reflector_xy": [
+            1303.188,
+            1240.844
+          ],
+          "reflector_hp": 18,
+          "charge": 0
+        }
+      ]
+    },
+    "blaster": {
+      "input": [
+        {
+          "frames": 1,
+          "buttons": [
+            "C"
+          ]
+        },
+        {
+          "frames": 569,
+          "buttons": []
+        }
+      ],
+      "detected_projectile_spawns": 128,
+      "projectile_spawn_frames": [
+        0,
+        4,
+        8,
+        12,
+        17,
+        21,
+        25,
+        29,
+        33,
+        37,
+        41,
+        45,
+        49,
+        53,
+        57,
+        61,
+        65,
+        69,
+        73,
+        77,
+        81,
+        85,
+        89,
+        93,
+        97,
+        101,
+        105,
+        109,
+        113,
+        117,
+        121,
+        125,
+        129,
+        133,
+        137,
+        141,
+        145,
+        149,
+        153,
+        157,
+        161,
+        165,
+        169,
+        173,
+        177,
+        181,
+        185,
+        189,
+        193,
+        197,
+        201,
+        205,
+        209,
+        213,
+        217,
+        221,
+        225,
+        229,
+        233,
+        237,
+        241,
+        245,
+        249,
+        253,
+        257,
+        261,
+        265,
+        269,
+        273,
+        277,
+        281,
+        285,
+        289,
+        293,
+        297,
+        301,
+        305,
+        309,
+        313,
+        317,
+        321,
+        325,
+        329,
+        333,
+        337,
+        341,
+        345,
+        349,
+        353,
+        357,
+        361,
+        365,
+        369,
+        373,
+        377,
+        381,
+        385,
+        389,
+        393,
+        397,
+        401,
+        405,
+        409,
+        413,
+        417,
+        421,
+        425,
+        429,
+        433,
+        437,
+        441,
+        445,
+        449,
+        453,
+        457,
+        461,
+        465,
+        469,
+        473,
+        477,
+        481,
+        485,
+        489,
+        493,
+        497,
+        501,
+        505,
+        509
+      ],
+      "charge_expires_relative_frame": 509,
+      "charge_expires_logical_tick": 676,
+      "charge_added_before_first_sample": 128,
+      "charge_attempt_spacing_logical_ticks": 2,
+      "observed_spacing_video_frames_counts": {
+        "4": 126,
+        "5": 1
+      },
+      "no_target_example": {
+        "projectile_slot": "0xFFA020",
+        "origin_relative_frame": 73,
+        "direction_update_relative_frame": 75,
+        "eligible_candidates": 0,
+        "mode_before": 1,
+        "mode_after": 2,
+        "heading_after": 51
+      },
+      "samples": [
+        {
+          "relative_frame": -1,
+          "logical_tick": 421,
+          "player_xy": [
+            1309.171875,
+            1270.828125
+          ],
+          "reflector_xy": [
+            1295.031,
+            1268.312
+          ],
+          "reflector_hp": 27,
+          "charge": 0
+        },
+        {
+          "relative_frame": 0,
+          "logical_tick": 422,
+          "player_xy": [
+            1309.171875,
+            1270.828125
+          ],
+          "reflector_xy": [
+            1295.031,
+            1268.312
+          ],
+          "reflector_hp": 27,
+          "charge": 127
+        },
+        {
+          "relative_frame": 4,
+          "logical_tick": 424,
+          "player_xy": [
+            1314.3125,
+            1258.8671875
+          ],
+          "reflector_xy": [
+            1292.0,
+            1268.312
+          ],
+          "reflector_hp": 27,
+          "charge": 126
+        },
+        {
+          "relative_frame": 489,
+          "logical_tick": 666,
+          "player_xy": [
+            1321.2890625,
+            1245.1875
+          ],
+          "reflector_xy": [
+            1377.281,
+            1217.844
+          ],
+          "reflector_hp": 24,
+          "charge": 5
+        },
+        {
+          "relative_frame": 505,
+          "logical_tick": 674,
+          "player_xy": [
+            1321.2890625,
+            1245.1875
+          ],
+          "reflector_xy": [
+            1377.281,
+            1173.375
+          ],
+          "reflector_hp": 24,
+          "charge": 1
+        },
+        {
+          "relative_frame": 509,
+          "logical_tick": 676,
+          "player_xy": [
+            1321.2890625,
+            1245.1875
+          ],
+          "reflector_xy": [
+            1377.281,
+            1158.625
+          ],
+          "reflector_hp": 24,
+          "charge": 0
+        },
+        {
+          "relative_frame": 569,
+          "logical_tick": 706,
+          "player_xy": [
+            1321.2890625,
+            1245.1875
+          ],
+          "reflector_xy": [
+            1336.25,
+            1248.781
+          ],
+          "reflector_hp": 24,
+          "charge": 0
+        }
+      ]
+    },
+    "normal_shot": {
+      "input": [
+        {
+          "frames": 1,
+          "buttons": [
+            "A"
+          ]
+        },
+        {
+          "frames": 15,
+          "buttons": []
+        }
+      ],
+      "projectile_slot": "0xFFA000",
+      "initial_shot_sample": {
+        "relative_frame": 0,
+        "logical_tick": 422,
+        "heading": 144,
+        "mode": 1,
+        "charge": 0
+      },
+      "redirected_shot_sample": {
+        "relative_frame": 2,
+        "logical_tick": 423,
+        "heading": 210,
+        "mode": 2,
+        "charge": 0
+      }
+    }
+  }
+}

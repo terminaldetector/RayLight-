@@ -122,8 +122,8 @@ local function prism()
             local targetPosition = socket + 335 * forward + 120 * flank + Vector(0, 0, 32)
             target:SetPos(targetPosition)
             target:Spawn()
-            target:SetMaxHealth(500)
-            target:SetHealth(500)
+            target:SetMaxHealth(2500)
+            target:SetHealth(2500)
             local physics = target:GetPhysicsObject()
             if IsValid(physics) then physics:EnableMotion(false) end
             target:AddEntityRelationship(pilot, D_HT, 99)
@@ -139,7 +139,7 @@ local function prism()
 
             local charged, stamps, diagnostic = false, 0, ""
             local lastShot = reflector:GetNWFloat("D6_SupportShotAt", 0)
-            watch("D6ContinuationPrisma", 2.5, function()
+            watch("D6ContinuationPrisma", 9.3, function()
                 if not charged and reflector:GetNWString("D6_SupportCombat") == "charged_fire" then
                     charged = true
                     local muzzle = supports.Socket(reflector, 1)
@@ -154,11 +154,11 @@ local function prism()
                 if shotAt > lastShot then stamps, lastShot = stamps + 1, shotAt end
             end, function()
                 check("own heavy contact starts the finite automatic burst", charged and not IsValid(shot))
-                check("burst has three shots and causes damage on the real target",
-                    stamps == 3 and target:Health() < 500, ("shots=%d hp=%d%s"):format(stamps, target:Health(),
+                check("sustained burst causes damage on the real target",
+                    stamps >= 23 and target:Health() < 2500, ("shots=%d hp=%d%s"):format(stamps, target:Health(),
                     stamps == 0 and diagnostic or ""))
-                check("Prisma exits charged fire without a second payment or stock refill",
-                    reflector:GetNWString("D6_SupportCombat") == "redirect"
+                check("Prisma resets and docks without a second payment or stock refill",
+                    reflector:GetNWString("D6_SupportCombat") == "idle" and supports.GetState(pilot, 1) == "docked"
                     and pilot:GetAmmoCount(supports.Ammo) == cells - 1)
                 local redirected = false
                 local origin, direction = supports.Socket(reflector, 1), reflector:GetForward()
@@ -172,8 +172,9 @@ local function prism()
                     end,
                 }))
                 timer.Simple(0.6, function()
-                    check("ordinary reflection resumes after the burst and preserves ownership",
-                        redirected and reflector.D6_SupportRemaining == 3)
+                    check("ordinary reflection opens a new paid window after the burst and preserves ownership",
+                        redirected and reflector.D6_SupportRemaining == 3
+                        and pilot:GetAmmoCount(supports.Ammo) == cells - 2)
                     supports.Recall(pilot, 1)
                     target:Remove()
                     interceptors()

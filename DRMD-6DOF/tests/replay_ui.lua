@@ -256,9 +256,15 @@ if page == "supports" or page == "support_cockpit" then
         end
         local slot = D6_SupportUI.Snapshot(ply).slots[1]
         assert(slot.label == label, "Prisma HUD does not match its server combat phase")
-        if phase == "charged_fire" then assert(slot.color.r > slot.color.b, "Prisma burst color is amber") end
+        if phase == "charged_fire" then assert(slot.color[1] > slot.color[3], "Prisma burst color is amber") end
     end
     prism.GetNWString = getNetworked
+    local ammoCount = ply.GetAmmoCount
+    function ply:GetAmmoCount() return 0 end
+    local empty = D6_SupportUI.Snapshot(ply)
+    assert(empty.slots[1].label == "НЕТ ЗАРЯДА" and empty.slots[2].label == "ЩИТ" and empty.arenaRefill,
+        "An empty arsenal should still show the docked Stvor guard and arena refill option")
+    ply.GetAmmoCount = ammoCount
 end
 
 if page == "intro" then

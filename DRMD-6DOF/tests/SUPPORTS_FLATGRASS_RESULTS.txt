@@ -1,0 +1,52 @@
+version : 2026.04.29/24 10215 insecure
+map     : gm_flatgrass at: 0 x, 0 y, 0 z
+[D6 Autonomous Support QA] PASS | support manager and weapon pipeline are loaded
+[D6 Autonomous Support QA] PASS | test pilot connects
+[D6 Autonomous Support QA] PASS | native flight owns docked Stvor and Klyck entities
+[D6 Autonomous Support QA] PASS | docked Klyck orbits a stationary pilot without spending a cell | displacement=67.8 SU
+[D6 Autonomous Support QA] PASS | Klyck deploys on a clear site before any hostile exists | nil
+[D6 Autonomous Support QA] PASS | Klyck is active and initially has no shot or target
+[D6 Autonomous Support QA] PASS | an off-axis hostile enters search range after deploy
+[D6 Autonomous Support QA] PASS | Klyck autonomously acquires and hits the new hostile with its own finite burst | acquired=true shots=4 attributed_hits=4 hp=448
+[D6 Autonomous Support QA] PASS | Klyck returns without a second cell payment
+[D6 Autonomous Support QA] PASS | a real hostile round approaches the docked guard from behind
+[D6 Autonomous Support QA] PASS | docked Stvor leaves the rear shot unblocked
+[D6 Autonomous Support QA] PASS | a real hostile round approaches the docked guard from the front
+[D6 Autonomous Support QA] PASS | docked Stvor intercepts the front round automatically with a bounded energy cost | energy=3.80
+[D6 Autonomous Support QA] PASS | Prism remains docked before contact
+[D6 Autonomous Support QA] PASS | real own plasma round approaches Prism's docked socket
+[D6 Autonomous Support QA] PASS | docked Prism redirects the ordinary pulse and deducts one activation | energy=9.90
+[D6 Autonomous Support QA] PASS | real own blaster round reaches the same docked Prism window
+[D6 Autonomous Support QA] PASS | blaster contact arms Prism without charging again
+[D6 Autonomous Support QA] PASS | charged Prism fires a sustained autonomous burst, then fully resets while docked | rounds=113 attributed_hits=18 peak_live=16 seconds=8.47
+[D6 Autonomous Support QA] PASS | docked Hidden resolves in an ordinary support slot
+[D6 Autonomous Support QA] PASS | real own blaster round approaches Hidden's docked socket
+[D6 Autonomous Support QA] PASS | docked Hidden detonates on its own blaster with one payment | hits=1 energy=17.90
+[D6 Autonomous Support QA] PASS | a second real blaster arrives within Hidden's cooldown
+[D6 Autonomous Support QA] PASS | Hidden cooldown blocks duplicate detonation and payment
+[D6 Autonomous Support QA] PASS | pilot issued no attack input or ordinary shots outside test fixtures | commands=1031 attacks=0
+[D6 Autonomous Support QA] COMPLETE | 25 checks | 0 failures
+
+version : 2026.04.29/24 10215 insecure
+map     : gm_flatgrass at: 0 x, 0 y, 0 z
+[D6 Combat Continuation QA] PASS | flight test pilot connects
+[D6 Combat Continuation QA] PASS | pilot is in Sandbox flight
+[D6 Combat Continuation QA] PASS | Prisma exists in the stock flight loadout
+[D6 Combat Continuation QA] PASS | unpowered Prisma follows its own orbit with the pilot stationary
+[D6 Combat Continuation QA] PASS | compiled Prisma and its receptor resolve in the Source engine | model=models/drmd/support_reflector.mdl receptor=1 -402.852417 410.089844 -11930.732422 planned=-402.852417 410.089844 -11930.732422
+[D6 Combat Continuation QA] PASS | manual deploy spends one cell and the specified energy
+[D6 Combat Continuation QA] PASS | real off-axis combat target spawns
+[D6 Combat Continuation QA] PASS | charged-fire input is a real swept heavy projectile | weapon=Weapon [90][weapon_d6_heavy] projectile=weapon_d6_heavy
+[D6 Combat Continuation QA] PASS | own heavy contact starts the finite automatic burst
+[D6 Combat Continuation QA] PASS | sustained burst causes damage on the real target | shots=128 hp=1988
+[D6 Combat Continuation QA] PASS | Prisma resets and docks without a second payment or stock refill
+[D6 Combat Continuation QA] PASS | ordinary reflection opens a new paid window after the burst and preserves ownership
+[D6 Combat Continuation QA] PASS | two real interceptor actors spawn
+[D6 Combat Continuation QA] PASS | interceptors reserve two distinct lanes on the same target
+[D6 Combat Continuation QA] PASS | only one interceptor commits at a time while the wingmate approaches
+[D6 Combat Continuation QA] PASS | the committed group launches real NPC-owned projectiles
+[D6 Combat Continuation QA] PASS | the attack recovers and releases a lane for reserves
+[D6 Combat Continuation QA] PASS | the interceptor follows its path through VPhysics
+[D6 Combat Continuation QA] PASS | Prisma is removed when its pilot dies
+[D6 Combat Continuation QA] PASS | interceptors release their lanes when they lose the target
+[D6 Combat Continuation QA] COMPLETE | 20 checks | 0 failures

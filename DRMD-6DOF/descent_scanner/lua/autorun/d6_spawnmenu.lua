@@ -169,9 +169,11 @@ spawnmenu.AddCreationTab("Abaddon", function()
             function() RunConsoleCommand("d6_spawn_unit","hopper") end)
     end
 
+    local refill = D6_Supports.CanRefillInArena(LocalPlayer()) and "Пополнение: вкладка «Оружие» → «Выдать весь арсенал»."
+        or "Заряды пополняют ионные припасы."
     bar, grid = page(sheet,"Саппорты","icon16/shield.png",
-        "Включите полёт и выберите место в строю. Нажатие на карточку меняет саппорта; G запускает выбранного. Активация расходует ячейку и энергию.")
-    local supportSlot = chooseSlot(bar,{"Саппорт 1 · слева","Саппорт 2 · сверху","Саппорт 3 · справа"})
+        "Выберите слот и нажмите карточку. G — пуск или возврат. Створ прикрывает без ячейки, расходуя энергию. "..refill)
+    local supportSlot = chooseSlot(bar,{"Саппорт 1","Саппорт 2","Саппорт 3"})
     action(bar,"Включить / выключить полёт","6dof_toggle")
     local launch = action(bar,"Пуск / возврат","d6_support_action")
     launch.DoClick = function() RunConsoleCommand("d6_support_action",tostring(supportSlot())) end
@@ -186,10 +188,13 @@ spawnmenu.AddCreationTab("Abaddon", function()
     end
 
     local settings = vgui.Create("DForm",sheet)
-    settings:SetName("Обзор и положение оружия")
+    settings:SetName("Обзор")
     settings:CheckBox("Показывать задний обзор","d6_rearview")
-    settings:NumSlider("Разведение боковых пушек","d6_view_mount_spread",1,1.5,3)
-    settings:Help("1 — прежнее положение; 1.125 — новый стандарт. Настройки сохраняются на этом компьютере.")
     sheet:AddSheet("Обзор",settings,"icon16/eye.png")
+
+    local weaponView = vgui.Create("DForm", sheet)
+    weaponView:SetName("Отображение оружия в кабине")
+    D6_ViewMounts.AddControls(weaponView)
+    sheet:AddSheet("Вид оружия", weaponView, "icon16/gun.png")
     return sheet
 end,"icon16/controller.png",25,"Оружие, юниты, саппорты и настройки Abaddon")

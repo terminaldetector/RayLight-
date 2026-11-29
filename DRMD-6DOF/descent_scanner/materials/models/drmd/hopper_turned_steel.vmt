@@ -1,0 +1,5 @@
+VertexLitGeneric
+{
+ "$basetexture" "drmd/drmd_finish_hopper_turned_steel"
+ "$model" "1"
+}

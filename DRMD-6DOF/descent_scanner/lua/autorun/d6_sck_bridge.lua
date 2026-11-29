@@ -381,11 +381,13 @@ if CLIENT then
             return
         end
 
+        if ply:ShouldDrawLocalPlayer() or GetViewEntity() ~= ply then return end
+        local cockpit = ply:GetNWBool("D6On") and not ply:InVehicle()
+        if cockpit and not D6_ViewMounts.Visible() then return end
+
         if not RState or RState.class ~= class then
             BuildState(class, cfg)
         end
-
-        if ply:ShouldDrawLocalPlayer() then return end
 
         -- Анимация модулей (SCK animator; без SCK — статика)
         if SCK_AnimateTable then
@@ -400,6 +402,9 @@ if CLIENT then
         end
 
         local ep, ea = EyePos(), EyeAngles()
+        if cockpit then
+            ep = D6_ViewMounts.WorkshopOrigin(ep, ea, D6_Arsenal.Slot(ply, class), ScrW()/math.max(ScrH(), 1))
+        end
 
         -- Покачивание — формулы из d6_wepview.lua, swayMult на модуль
         local spd   = ply:GetVelocity():Length()
