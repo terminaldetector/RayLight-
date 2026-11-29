@@ -7,17 +7,12 @@ repo="$GITHUB_REPOSITORY"
 tag="$RELEASE_TAG"
 revision="$REVISION"
 mode="$RELEASE_MODE"
+release_id="$RELEASE_ID"
 work="$(mktemp -d "$RUNNER_TEMP/granada-release.XXXXXX")"
 
 remote_tag() {
   git ls-remote --tags "https://github.com/$repo.git" "refs/tags/$tag" "refs/tags/$tag^{}" |
     awk 'NR == 1 { object=$1 } /\^\{\}$/ { object=$1 } END { print object }'
-}
-
-find_release() {
-  gh api --paginate "repos/$repo/releases?per_page=100" |
-    jq -s --arg tag "$tag" '[.[][] | select(.tag_name == $tag)] |
-      if length == 0 then null elif length == 1 then .[0] else error("Duplicate release tag") end'
 }
 
 read_release() {
@@ -45,6 +40,7 @@ compare_assets() {
 
 [[ "$mode" == draft || "$mode" == publish ]]
 [[ "$revision" =~ ^[a-f0-9]{40}$ ]]
+[[ "$release_id" =~ ^[1-9][0-9]*$ ]]
 [[ "$(realpath "$out")" == "$(realpath "$RUNNER_TEMP")/release" ]]
 (cd "$out" && sha256sum --check SHA256SUMS.txt)
 declare -A expected=() remote=()
@@ -56,13 +52,6 @@ expected[SHA256SUMS.txt]="$(sha256sum "$out/SHA256SUMS.txt" | cut -d' ' -f1)"
 
 tag_revision="$(remote_tag)"
 [[ -z "$tag_revision" || "$tag_revision" == "$revision" ]]
-find_release > "$work/release.json"
-if jq -e '. == null' "$work/release.json" >/dev/null; then
-  gh release create "$tag" --repo "$repo" --target "$revision" --draft \
-    --title "Half-Life: Abaddon — Granada" --notes-file "$notes"
-  find_release > "$work/release.json"
-fi
-release_id="$(jq -er '.id' "$work/release.json")"
 read_release
 compare_assets
 if jq -e '.draft' "$work/release.json" >/dev/null; then
@@ -78,13 +67,19 @@ if jq -e '.draft' "$work/release.json" >/dev/null; then
 fi
 [[ "${#remote[@]}" == "${#expected[@]}" ]]
 if [[ "$mode" == publish ]] && jq -e '.draft' "$work/release.json" >/dev/null; then
-  gh release edit "$tag" --repo "$repo" --draft=false
+  gh release edit "$tag" --repo "$repo" --draft=false --latest --notes-file "$notes"
   read_release
   compare_assets
 fi
 [[ "${#remote[@]}" == "${#expected[@]}" ]]
 if jq -e '.draft == false' "$work/release.json" >/dev/null; then
-  [[ "$(remote_tag)" == "$revision" ]]
+  for attempt in {1..5}; do
+    tag_revision="$(remote_tag)"
+    [[ "$tag_revision" == "$revision" ]] && break
+    [[ -z "$tag_revision" ]] || exit 1
+    sleep 2
+  done
+  [[ "$tag_revision" == "$revision" ]]
 elif [[ "$mode" == publish ]]; then
   exit 1
 fi

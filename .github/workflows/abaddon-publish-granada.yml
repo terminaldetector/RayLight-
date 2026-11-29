@@ -32,7 +32,8 @@ jobs:
           test "$(jq -er '.release_tag' "$PIN")" = "$RELEASE_TAG"
           jq -e --arg revision "$revision" '.revision == $revision and (.assets | length == 10)' "$REFERENCE"
           mode="$(jq -er '.release_mode | select(. == "draft" or . == "publish")' "$PIN")"
-          printf 'revision=%s\nmode=%s\n' "$revision" "$mode" >> "$GITHUB_OUTPUT"
+          release_id="$(jq -er '.release_id | select(type == "number" and . > 0)' "$PIN")"
+          printf 'revision=%s\nmode=%s\nrelease_id=%s\n' "$revision" "$mode" "$release_id" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v4
         with:
           ref: ${{ steps.release.outputs.revision }}
@@ -80,6 +81,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REVISION: ${{ steps.release.outputs.revision }}
           RELEASE_MODE: ${{ steps.release.outputs.mode }}
+          RELEASE_ID: ${{ steps.release.outputs.release_id }}
         run: |
           set -euo pipefail
           bash .github/releases/publish_granada.sh "$RUNNER_TEMP/release" \

@@ -1,6 +1,7 @@
 {
   "revision": "32cc3a84f97d27cb4967f80764554d7e513d4830",
   "release_tag": "abaddon-2026-11-29-granada",
+  "release_id": 462473253,
   "demo_path": "DRMD-6DOF/captures/hopper_v1_flatgrass.dem",
   "qa_path": "DRMD-6DOF/tests/HOPPER_FLATGRASS_RESULTS.txt",
   "launcher": {
