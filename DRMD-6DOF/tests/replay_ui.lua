@@ -19,7 +19,7 @@ function Vec:Angle() return {} end
 function Angle() return {} end
 vector_origin = Vector(0,0,0)
 local hooks = {}
-hook = {Add = function(h,n,f) hooks[n] = f end}
+hook = {Add = function(h,n,f) hooks[n] = f end, Remove = function(h,n) hooks[n] = nil end}
 concommand = {Add = function() end}
 
 local commands, fonts = {}, {}
@@ -220,18 +220,19 @@ end
 -- Exercise the real support menu and its HUD without pretending to run GMod.
 -- Entity/network/render boundaries are replaced; drawing/layout functions are not.
 if page == "supports" or page == "support_cockpit" then
-    KEY_G, KEY_T, KEY_LAST = 17, 30, 107
-    local settings, keyDown = {}, nil
+    local settings={d6_support_key=17, d6_support_cycle_key=17, d6_support_legacy_keys=1}
+    local keyReads,settingReads=0,0
     function CreateClientConVar(name, value)
-        settings[name]=tonumber(value)
-        return {GetInt=function() return settings[name] end}
+        settings[name]=settings[name] or tonumber(value)
+        return {GetInt=function() settingReads=settingReads+1; return settings[name] end}
     end
-    input.LookupBinding=function() return nil end
-    input.GetKeyName=function(code) return code==KEY_G and "g" or "t" end
-    input.IsKeyDown=function(key) return keyDown==key end
+    function GetConVar(name) return CreateClientConVar(name,0) end
+    input.IsKeyDown=function(key) keyReads=keyReads+1; return key==17 end
+    OBS_MODE_NONE=0
     function ply:IsPlayer() return true end
     function ply:Alive() return true end
     function ply:InVehicle() return false end
+    function ply:GetObserverMode() return OBS_MODE_NONE end
     function ply:GetAmmoCount() return 3 end
     function ply:GetNW2Float(key, fallback)
         return key=="D6_SupportReady2" and CurTime()+1.4 or fallback
@@ -245,26 +246,42 @@ if page == "supports" or page == "support_cockpit" then
     end
     function ply:GetNW2Entity(key) return supportEntities[tonumber(key:match("(%d)$"))] end
     dofile(root .. "d6_supports.lua")
-    dofile(root .. "d6_supports_client.lua")
-    local oldMines,oldCommand = D6_Mines,RunConsoleCommand
-    local shortcuts={}
-    D6_Mines={InputReady=function() return true end}
-    RunConsoleCommand=function(command) shortcuts[#shortcuts+1]=command end
-    local function tap(key)
-        keyDown=key; hooks.D6_SupportShortcuts()
-        keyDown=nil; hooks.D6_SupportShortcuts()
+    local oldAdd,oldCommand = concommand.Add,RunConsoleCommand
+    local registered,calls={},{}
+    local aliases={"+d6_support", "-d6_support", "d6_support_cycle", "d6_support_select",
+        "d6_support_action", "d6_support_recall"}
+    local function staleShortcut()
+        RunConsoleCommand("d6_support_action","2")
     end
-    tap(KEY_G); tap(KEY_T)
-    assert(#shortcuts==0, "classic support shortcuts must be off by default")
-    settings.d6_support_legacy_keys=1
-    tap(KEY_G); tap(KEY_T)
-    assert(shortcuts[1]=="d6_support_action" and shortcuts[2]=="d6_support_select", "opt-in G/T must work")
-    settings.d6_support_legacy_keys=0
-    settings.d6_support_cycle_key=48
-    tap(KEY_T); tap(48)
-    assert(#shortcuts==3 and shortcuts[3]=="d6_support_select", "custom shortcuts survive disabling fallback")
-    D6_SupportUI.Select(1)
-    D6_Mines,RunConsoleCommand=oldMines,oldCommand
+    for _, alias in ipairs(aliases) do registered[alias]=staleShortcut end
+    concommand.Add=function(name,call) registered[name]=call end
+    RunConsoleCommand=function(command) calls[#calls+1]=command end
+    hooks.D6_SupportShortcuts=staleShortcut
+    local weaponBindings=hooks.D6_SelectMount
+    dofile(root .. "d6_supports_client.lua")
+    assert(hooks.D6_SupportShortcuts==nil and hooks.D6_SelectMount==weaponBindings,
+        "upgrade removes the old support key poll and keeps the weapon bind handler")
+    for _, alias in ipairs(aliases) do registered[alias](ply,alias,{"17"},"17") end
+    assert(#calls==0 and keyReads==0 and settingReads==0
+        and settings.d6_support_key==17 and settings.d6_support_legacy_keys==1,
+        "old G binds and archived shortcut settings have no effect and are not rewritten")
+    concommand.Add,RunConsoleCommand=oldAdd,oldCommand
+    local arena,use,paintHUD=D6_Session.IsArena,D6_Supports.CanUse,D6_SupportUI.PaintHUD
+    local nwBool,getBody=ply.GetNWBool,ply.GetNW2Entity
+    local flight,spider,campaign,eligible,groundDraws=false,nil,false,true,0
+    D6_Session.IsArena=function() return not campaign end
+    D6_Supports.CanUse=function() return eligible end
+    function ply:GetNWBool(key) return key=="D6On" and flight end
+    function ply:GetNW2Entity(key) if key=="D6_PilotedSpider" then return spider end; return getBody(self,key) end
+    D6_SupportUI.PaintHUD=function() groundDraws=groundDraws+1 end
+    hooks.D6_SupportGroundHUD()
+    flight=true; hooks.D6_SupportGroundHUD()
+    flight=false; spider={}; hooks.D6_SupportGroundHUD()
+    spider=nil; campaign=true; hooks.D6_SupportGroundHUD()
+    campaign=false; eligible=false; hooks.D6_SupportGroundHUD()
+    assert(groundDraws==1, "ground HUD only draws for an eligible on-foot arena player")
+    D6_Session.IsArena,D6_Supports.CanUse,D6_SupportUI.PaintHUD=arena,use,paintHUD
+    ply.GetNWBool,ply.GetNW2Entity=nwBool,getBody
     local original=ply.GetNW2Entity
     ply.GetNW2Entity=function() return nil end
     assert(D6_SupportUI.Snapshot(ply).slots[1].label=="ОЖИДАНИЕ", "missing body is not falsely escorting")
@@ -285,7 +302,8 @@ if page == "supports" or page == "support_cockpit" then
     local ammoCount = ply.GetAmmoCount
     function ply:GetAmmoCount() return 0 end
     local empty = D6_SupportUI.Snapshot(ply)
-    assert(empty.slots[1].label == "ЭСКОРТ" and empty.slots[2].label == "ЩИТ" and empty.ammo==0,
+    assert(empty.slots[1].label == "ЭСКОРТ" and empty.slots[2].label == "ЩИТ" and empty.slots[3].label=="ПЕРЕХВАТ"
+        and empty.selected==nil and empty.ammo==0,
         "An empty enhancement stock should still show autonomous escort and the docked Stvor guard")
     ply.GetAmmoCount = ammoCount
 end
@@ -378,6 +396,14 @@ elseif page == "supports" then
     local list
     for _, p in ipairs(frame.children) do if p.kind=="DScrollPanel" then list=p end end
     assert(list and #list.children==5, "five selectable support types")
+    local oldCommand,calls=RunConsoleCommand,{}
+    RunConsoleCommand=function(...) calls[#calls+1]={...} end
+    frame.children[3]:DoClick()
+    assert(#calls==0, "selecting a slot only changes the configuration panel")
+    list.children[4]:DoClick()
+    assert(#calls==1 and calls[1][1]=="d6_support_set" and calls[1][2]=="2" and calls[1][3]=="missile",
+        "installing an item sends only the loadout assignment for the chosen slot")
+    RunConsoleCommand=oldCommand
 else
     D6_Hangar.Open()
     assert(frame and frame.w <= canvasW-20 and frame.h <= canvasH-20, "frame fits viewport")

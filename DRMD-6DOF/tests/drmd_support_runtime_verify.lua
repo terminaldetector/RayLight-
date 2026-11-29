@@ -23,6 +23,7 @@ local deadline = CurTime() + 26
 local frames, attackFrames, ordinaryShot, damageHits, prismHits, hiddenHits = 0, 0, false, 0, 0, 0
 local startPos, moving, targetTracked, shots = nil, 0, false, 0
 local shotAt, ammoBefore, guardHitAt, guardEnergy, guardCost, incomingHit, nextAt
+local plateCenter, plateForward, threatDirection, guardReoriented
 local contact, fixtureRounds = {}, {}
 
 local function check(label, pass, detail)
@@ -69,13 +70,23 @@ local function spawnTarget()
     return hostile
 end
 
-local function launchIncoming(front)
-    local facing = guard:GetForward()
-    local center = guard:GetPos() + facing * 12
-    local origin = front and (center + facing * 310) or (pilot:GetShootPos() - facing * 310)
+local function launchIncoming(towardPilot)
+    local origin, direction
+    if towardPilot then
+        -- Approach from the side of the guard's current facing. Its own threat
+        -- sensor must move and turn the plate into the incoming trajectory.
+        threatDirection = guard:GetRight()
+        origin = S.Anchor(pilot) + threatDirection * 590
+        direction = -threatDirection
+    else
+        -- Cross the rear of the plate while travelling away from the pilot.
+        plateForward = guard:GetForward()
+        plateCenter = guard:GetPos() + plateForward * 12
+        origin, direction = plateCenter - plateForward * 32, plateForward
+    end
     incomingHit = false
-    return D6_Wep.FireProjectile({owner=target, pos=origin, dir=front and -facing or facing,
-        speed=780, swept=true, inherit=0, dmgClass="kinetic", life=0.9,
+    return D6_Wep.FireProjectile({owner=target, pos=origin, dir=direction,
+        speed=780, swept=true, inherit=0, dmgClass="kinetic", life=1.1,
         onHit=function(_, victim) incomingHit = victim == pilot end})
 end
 
@@ -214,7 +225,7 @@ local function tick()
         if not requireCheck("native flight owns docked Stvor and Klyck entities", IsValid(guard) and IsValid(interceptor)
             and guard.D6_SupportKind == "bulwark" and interceptor.D6_SupportKind == "interceptor"
             and S.GetState(pilot, 2) == "docked" and S.GetState(pilot, 3) == "docked"
-            and interceptor:GetPos():DistToSqr(pilot:GetShootPos()) <= 160 ^ 2) then return end
+            and interceptor:GetPos():DistToSqr((S.Anchor(pilot))) <= 180 ^ 2) then return end
         startPos, ammoBefore = interceptor:GetPos(), pilot:GetAmmoCount(S.Ammo)
         phase, nextAt = "orbit", now + 0.75
         return
@@ -248,18 +259,21 @@ local function tick()
         check("Klyck returns without a second cell payment", pilot:GetAmmoCount(S.Ammo) == ammoBefore - 1)
         guardHitAt = guard:GetNWFloat("D6_SupportHitAt", 0)
         incoming = launchIncoming(false)
-        if not requireCheck("a real hostile round approaches the docked guard from behind", IsValid(incoming)
+        if not requireCheck("a real hostile round approaches the rear of the plate away from the pilot", IsValid(incoming)
             and S.IsHostileShot(pilot, incoming)) then return end
-        phase, nextAt = "rear", now + 0.85
+        phase, nextAt = "rear", now + 0.20
     elseif phase == "rear" then
         if now < nextAt then return end
-        check("docked Stvor leaves the rear shot unblocked", incomingHit and guard:GetNWFloat("D6_SupportHitAt", 0) == guardHitAt)
+        check("Stvor allows a rear-to-front plate crossing away from the pilot",
+            IsValid(incoming) and (incoming:GetPos() - plateCenter):Dot(plateForward) > 50
+            and guard:GetNWFloat("D6_SupportHitAt", 0) == guardHitAt)
         guardEnergy = D6_Energy.Get(pilot)
         incoming = launchIncoming(true)
-        if not requireCheck("a real hostile round approaches the docked guard from the front", IsValid(incoming)
+        if not requireCheck("a real hostile round approaches the pilot from the guard's side", IsValid(incoming)
             and S.IsHostileShot(pilot, incoming)) then return end
-        phase, nextAt = "front", now + 0.85
+        phase, nextAt = "front", now + 0.95
     elseif phase == "front" then
+        guardReoriented = guardReoriented or guard:GetForward():Dot(threatDirection) > 0.85
         local energy = D6_Energy.Get(pilot)
         if guard:GetNWFloat("D6_SupportHitAt", 0) > guardHitAt then
             guardCost = guardCost or guardEnergy - energy
@@ -267,7 +281,7 @@ local function tick()
             guardEnergy = energy
         end
         if now < nextAt then return end
-        check("docked Stvor intercepts the front round automatically with a bounded energy cost", not incomingHit
+        check("Stvor moves and turns into a side threat to the pilot for one guard payment", guardReoriented and not incomingHit
             and not IsValid(incoming) and guard:GetNWFloat("D6_SupportHitAt", 0) > guardHitAt
             and guardCost and math.abs(guardCost - 4) < 0.5 and S.GetState(pilot, 2) == "docked"
             and pilot:GetAmmoCount(S.Ammo) == ammoBefore - 1, ("energy=%.2f"):format(guardCost or 0))

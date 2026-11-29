@@ -193,19 +193,12 @@ spawnmenu.AddCreationTab("Abaddon", function()
     bar, grid = page(sheet,"Саппорты","icon16/shield.png",
         "Выберите слот и нажмите карточку. Саппорты сопровождают и вступают в бой сами, даже без ячеек.")
     local supportSlot = chooseSlot(bar,{"Саппорт 1","Саппорт 2","Саппорт 3"})
-    action(bar,"Включить / выключить полёт","6dof_toggle")
-    local legacy = vgui.Create("DCheckBoxLabel",bar)
-    legacy:Dock(LEFT); legacy:SetWide(140); legacy:SetText("Клавиши G / T")
-    legacy:SetTextColor(colors.text)
-    legacy:SetConVar("d6_support_legacy_keys")
-    legacy:SetTooltip("Включить ручное усиление и смену слота, если свои клавиши не заданы.")
     for _,entry in ipairs(D6_Supports.Order) do
         local item = entry
         card(grid,{kind="support",key=item.id,mesh=item.mesh,color=item.color},item.name,
             item.role,function()
                 local slot = tostring(supportSlot())
                 RunConsoleCommand("d6_support_set",slot,item.id)
-                RunConsoleCommand("d6_support_select",slot)
             end,item.description)
     end
 

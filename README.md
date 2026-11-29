@@ -2,7 +2,7 @@
 
 ## Бета для Garry’s Mod · Паук-турель и автономные саппорты
 
-**[Скачать полный Windows-пакет с установщиком](https://github.com/terminaldetector/RayLight-/releases/download/abaddon-2026-11-29-spider/Half-Life-Abaddon-Full-Windows.zip)** · [Только аддон GMod](https://github.com/terminaldetector/RayLight-/releases/download/abaddon-2026-11-29-spider/Abaddon-Spider-GMod.zip)
+**[Скачать полный Windows-пакет с установщиком](https://github.com/terminaldetector/RayLight-/releases/download/abaddon-2026-11-29-escort/Half-Life-Abaddon-Full-Windows.zip)** · [Только аддон GMod](https://github.com/terminaldetector/RayLight-/releases/download/abaddon-2026-11-29-escort/Abaddon-Spider-GMod.zip)
 
 1. Распакуйте весь Windows-пакет и откройте `AbaddonLauncher.exe` в папке `Half-Life-Abaddon`.
 2. Выберите **Garry’s Mod → Паук-турель — gm_construct → Установить и запустить**. Вы появитесь за управлением компактного Засадника. Если рядом есть свободная площадка, появится противник Альянса. После победы **R** начинает новый поединок.
@@ -14,7 +14,7 @@
 |---|---|
 | ![Компактный паук на потолке и на полу, рендер модели в Blender](DRMD-6DOF/art/spider/spider_compact_preview.png) | ![Тяжёлый паук на потолке и на полу, рендер модели в Blender](DRMD-6DOF/art/spider/spider_heavy_preview.png) |
 
-**Саппорты действуют сами даже при 0/6 ячеек.** Они петляют вокруг сканера или пилотируемого паука и выбирают видимые цели. Призма стреляет, Створ перехватывает снаряды, Клык преследует врага, Кассета пускает ракеты, а Резонатор сближается для подрыва. Состав тройки меняется в **Q → Abaddon → Саппорты**. [Взаимодействие своим оружием и усиления](DRMD-6DOF/GRANADA_SUPPORTS_RU.md)
+**Саппорты действуют сами даже при 0/6 ячеек.** На арене они сопровождают игрока пешком, сканер в полёте и пилотируемого паука. Призма стреляет, Створ перехватывает снаряды, Клык преследует врага, Кассета пускает ракеты, а Резонатор сближается для подрыва. Состав тройки меняется в **Q → Abaddon → Саппорты**. Дополнительные реакции можно вызвать своим оружием. [Поведение и усиления](DRMD-6DOF/GRANADA_SUPPORTS_RU.md)
 
 ## Hopper V1 и кабина сканера
 
@@ -26,4 +26,4 @@
 
 **Q → Abaddon → Вид оружия** открывает настройки кабины. Здесь можно скрыть орудия, раздвинуть боковые, настроить высоту боковых, верхнего и нижнего креплений или вернуть стандартный вид. Нижнее крепление по умолчанию сохраняет прежнюю высоту.
 
-Полный пакет содержит аддон, редактор оружия, записи боёв, редактируемые модели Blender и отдельный архив Native Flight Lab для Source SDK Base 2013 Singleplayer. Hopper входит в версию для GMod. [Инструкция и просмотр записи](DRMD-6DOF/INSTALL_RU.md#hopper-v1-на-открытой-карте) · [Модель и анимации](DRMD-6DOF/art/hopper/README.md) · [Все файлы выпуска](https://github.com/terminaldetector/RayLight-/releases/tag/abaddon-2026-11-29-spider)
+Полный пакет содержит аддон, редактор оружия, записи боёв, редактируемые модели Blender и отдельный архив Native Flight Lab для Source SDK Base 2013 Singleplayer. Hopper входит в версию для GMod. [Инструкция и просмотр записи](DRMD-6DOF/INSTALL_RU.md#hopper-v1-на-открытой-карте) · [Модель и анимации](DRMD-6DOF/art/hopper/README.md) · [Все файлы выпуска](https://github.com/terminaldetector/RayLight-/releases/tag/abaddon-2026-11-29-escort)
