@@ -122,7 +122,7 @@ if SERVER then
 end
 
 local function D6_Activate(ply)
-    if not D6_Session.IsArena() or not D6_Mission.AllowsFlight() or not ply:Alive() or ply:InVehicle()
+    if ply.D6SpiderSession or not D6_Session.IsArena() or not D6_Mission.AllowsFlight() or not ply:Alive() or ply:InVehicle()
     or ply:GetMoveType() ~= MOVETYPE_WALK or ply.D6On then return end
     ply.D6LastInput  = CurTime()  -- [D6 idle] таймер бездействия
     ply.D6On        = true
@@ -171,6 +171,8 @@ local function D6_Deactivate(ply)
 end
 
 if SERVER then
+    D6_Session.EnableFlight = D6_Activate
+    D6_Session.DisableFlight = D6_Deactivate
     concommand.Add("6dof_toggle", function(ply)
         if not IsValid(ply) or not ply:Alive() then return end
         ply.D6On = ply.D6On or false
@@ -266,7 +268,7 @@ if SERVER then
         ply:SetNWBool("D6AlwaysRun", false)
 
         timer.Simple(0, function()
-            if IsValid(ply) then D6_Activate(ply) end
+            if IsValid(ply) and engine.ActiveGamemode() ~= "abaddon_spider" then D6_Activate(ply) end
         end)
     end)
 

@@ -380,7 +380,7 @@ func TestConfigureLaunchExactSteamArgumentsAndOwnedConfig(t *testing.T) {
 
 func TestConfigureLaunchHopperOnStockGModMap(t *testing.T) {
 	maps := targetMaps(TargetGMod)
-	if got := maps[len(maps)-1]; got != (mapChoice{hopperMap, "Hopper V1 — gm_flatgrass (Sandbox)"}) {
+	if got := maps[len(maps)-2]; got != (mapChoice{hopperMap, "Hopper V1 — gm_flatgrass (Sandbox)"}) {
 		t.Fatalf("unexpected Hopper menu entry: %#v", got)
 	}
 	for _, target := range []Target{TargetHL2, TargetHL2Native} {
@@ -446,5 +446,39 @@ func TestLaunchRejectsCommandInjectionAndUsesValidatedFallback(t *testing.T) {
 		if _, _, err := ConfigureLaunch(inst, opts); err == nil {
 			t.Fatalf("accepted unsafe launch input: %#v", opts)
 		}
+	}
+}
+
+func TestConfigureSpiderGamemode(t *testing.T) {
+	maps := targetMaps(TargetGMod)
+	if got := maps[len(maps)-1]; got.name != spiderMap || targetAllowsMap(TargetHL2, spiderMap) || targetAllowsMap(TargetHL2Native, spiderMap) {
+		t.Fatalf("unexpected spider target: %#v", got)
+	}
+	inst := gameAt(t, t.TempDir(), TargetGMod)
+	put(t, filepath.Join(inst.GameDir, "maps", spiderMap+".bsp"), "VBSP"+strings.Repeat("\x00", 4+64*16+4))
+	addon := installationDestination(inst)
+	opts := LaunchOptions{Map: spiderMap}
+	if _, _, err := ConfigureLaunch(inst, opts); err == nil || !strings.Contains(err.Error(), "abaddon_spider.txt") {
+		t.Fatalf("missing gamemode accepted: %v", err)
+	}
+	for _, name := range []string{"gamemodes/abaddon_spider/abaddon_spider.txt", "lua/autorun/d6_spider_mode.lua"} {
+		put(t, filepath.Join(addon, name), "fixture")
+	}
+	for _, script := range []string{"init.lua", "cl_init.lua", "shared.lua"} {
+		for _, base := range []string{"gamemodes/abaddon_spider/gamemode", "lua/entities/d6_spider_turret"} {
+			put(t, filepath.Join(addon, base, script), "-- fixture")
+		}
+	}
+	for _, script := range []string{"spider_surface.lua", "spider_combat.lua", "spider_effects.lua"} {
+		put(t, filepath.Join(addon, "lua/entities/d6_spider_turret", script), "-- fixture")
+	}
+	for _, form := range []string{"compact", "heavy"} {
+		for _, ext := range []string{".mdl", ".vvd", ".dx90.vtx"} {
+			put(t, filepath.Join(addon, "models", "drmd", "spider_"+form+ext), "fixture")
+		}
+	}
+	_, args, err := ConfigureLaunch(inst, opts)
+	if err != nil || strings.Join(args, " ") != "-game garrysmod -novid -fullscreen +gamemode abaddon_spider +map gm_construct" {
+		t.Fatalf("wrong spider launch arguments: %q %v", args, err)
 	}
 }

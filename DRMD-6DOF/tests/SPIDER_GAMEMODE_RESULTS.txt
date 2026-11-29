@@ -1,0 +1,18 @@
+version : 2026.04.29/24 10215 insecure
+map     : gm_construct at: 0 x, 0 y, 0 z
+Recording SourceTV demo to spider_abaddon_spider_gm_construct_SgaOHr.dem...
+[D6 Spider Gamemode QA] PASS | engine starts registered standalone abaddon_spider | abaddon_spider on gm_construct
+[D6 Spider Gamemode QA] PASS | unprivileged native pilot joins
+[D6 Spider Gamemode QA] PASS | production Spider command consumer is loaded
+[D6 Spider Gamemode QA] PASS | normal PlayerSpawn automatically assigns a valid compact Spider to the pilot
+[D6 Spider Gamemode QA] PASS | standalone mode does not activate the ordinary spacecraft
+[D6 Spider Gamemode QA] PASS | automatic encounter spawns the unoccupied hostile opposite Spider form | enemy=NPC [180][d6_spider_turret] target_acquired=true
+[D6 Spider Gamemode QA] PASS | three real support bodies join the Spider wing and damage its enemy autonomously | bodies=3 attributed_hits=8
+[D6 Spider Gamemode QA] PASS | lethal enemy hit completes destroy animation and exposes the replay prompt
+[D6 Spider Gamemode QA] PASS | real reload command starts the next duel with the same occupied body | reload_commands=3 new_enemy=NPC [184][d6_spider_turret]
+[D6 Spider Gamemode QA] PASS | normal form swap places the occupied heavy on nearby support and clears the previous duel | displacement=165.2 SU
+[D6 Spider Gamemode QA] PASS | heavy piloted form receives its own compact opponent
+[D6 Spider Gamemode QA] PASS | destroyed piloted Spider exits cleanly and removes the duel and wing entities
+[D6 Spider Gamemode QA] COMPLETE | 12 checks | 0 failures
+Completed SourceTV demo "spider_abaddon_spider_gm_construct_SgaOHr.dem", recording time 9.5
+SourceTV GMODEMO protocol=3 network=24 duration=9.51s ticks=634 frames=311 size=559673

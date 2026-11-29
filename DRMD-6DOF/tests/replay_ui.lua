@@ -221,10 +221,14 @@ end
 -- Entity/network/render boundaries are replaced; drawing/layout functions are not.
 if page == "supports" or page == "support_cockpit" then
     KEY_G, KEY_T, KEY_LAST = 17, 30, 107
-    function CreateClientConVar(_, value) return {GetInt=function() return tonumber(value) end} end
+    local settings, keyDown = {}, nil
+    function CreateClientConVar(name, value)
+        settings[name]=tonumber(value)
+        return {GetInt=function() return settings[name] end}
+    end
     input.LookupBinding=function() return nil end
     input.GetKeyName=function(code) return code==KEY_G and "g" or "t" end
-    input.IsKeyDown=function() return false end
+    input.IsKeyDown=function(key) return keyDown==key end
     function ply:IsPlayer() return true end
     function ply:Alive() return true end
     function ply:InVehicle() return false end
@@ -242,9 +246,28 @@ if page == "supports" or page == "support_cockpit" then
     function ply:GetNW2Entity(key) return supportEntities[tonumber(key:match("(%d)$"))] end
     dofile(root .. "d6_supports.lua")
     dofile(root .. "d6_supports_client.lua")
+    local oldMines,oldCommand = D6_Mines,RunConsoleCommand
+    local shortcuts={}
+    D6_Mines={InputReady=function() return true end}
+    RunConsoleCommand=function(command) shortcuts[#shortcuts+1]=command end
+    local function tap(key)
+        keyDown=key; hooks.D6_SupportShortcuts()
+        keyDown=nil; hooks.D6_SupportShortcuts()
+    end
+    tap(KEY_G); tap(KEY_T)
+    assert(#shortcuts==0, "classic support shortcuts must be off by default")
+    settings.d6_support_legacy_keys=1
+    tap(KEY_G); tap(KEY_T)
+    assert(shortcuts[1]=="d6_support_action" and shortcuts[2]=="d6_support_select", "opt-in G/T must work")
+    settings.d6_support_legacy_keys=0
+    settings.d6_support_cycle_key=48
+    tap(KEY_T); tap(48)
+    assert(#shortcuts==3 and shortcuts[3]=="d6_support_select", "custom shortcuts survive disabling fallback")
+    D6_SupportUI.Select(1)
+    D6_Mines,RunConsoleCommand=oldMines,oldCommand
     local original=ply.GetNW2Entity
     ply.GetNW2Entity=function() return nil end
-    assert(D6_SupportUI.Snapshot(ply).slots[1].label~="ГОТОВ", "missing body is not falsely ready")
+    assert(D6_SupportUI.Snapshot(ply).slots[1].label=="ОЖИДАНИЕ", "missing body is not falsely escorting")
     ply.GetNW2Entity=original
     local prism = supportEntities[1]
     local getNetworked = prism.GetNWString
@@ -262,8 +285,8 @@ if page == "supports" or page == "support_cockpit" then
     local ammoCount = ply.GetAmmoCount
     function ply:GetAmmoCount() return 0 end
     local empty = D6_SupportUI.Snapshot(ply)
-    assert(empty.slots[1].label == "НЕТ ЗАРЯДА" and empty.slots[2].label == "ЩИТ" and empty.arenaRefill,
-        "An empty arsenal should still show the docked Stvor guard and arena refill option")
+    assert(empty.slots[1].label == "ЭСКОРТ" and empty.slots[2].label == "ЩИТ" and empty.ammo==0,
+        "An empty enhancement stock should still show autonomous escort and the docked Stvor guard")
     ply.GetAmmoCount = ammoCount
 end
 

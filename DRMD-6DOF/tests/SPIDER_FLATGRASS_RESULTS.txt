@@ -1,0 +1,28 @@
+version : 2026.04.29/24 10215 insecure
+map     : gm_flatgrass at: 0 x, 0 y, 0 z
+Recording SourceTV demo to spider_sandbox_gm_flatgrass_qyU9ss.dem...
+[D6 Spider QA] PASS | Spider factory, piloted mode and projectile system load
+[D6 Spider QA] PASS | gm_flatgrass west pavilion has native BSP floor, wall and ceiling | floor=-12768.0 wall=-416.0 ceiling=-12560.0
+[D6 Spider QA] PASS | dedicated bot pilot connects
+[D6 Spider QA] PASS | production Spider command consumer is loaded
+[D6 Spider QA] PASS | normal spawn eye trace reaches a real floor | -743.272827 0.000000 -12767.968750
+[D6 Spider QA] PASS | normal spawn command creates the compact Spider NPC | models/drmd/spider_compact.mdl
+[D6 Spider QA] PASS | compact unoccupied NPC fires at a real pilot from its aimed compiled socket | shots=1 closest_mount=0.00 SU
+[D6 Spider QA] PASS | compact walks continuously from BSP floor to wall and ceiling | floor=true wall=true ceiling=true transitions=2 along_ceiling=true last=-543.281006 0.000000 -12603.031250
+[D6 Spider QA] PASS | compact plants independent real BSP contacts while another leg swings | world_anchors=2 feet_with_steps=4 mixed_samples=227 steps=68
+[D6 Spider QA] PASS | compact runtime selects authored crawl and inside-corner sequences
+[D6 Spider QA] PASS | normal spawn eye trace reaches a real floor | -743.272827 0.000000 -12767.968750
+[D6 Spider QA] PASS | normal spawn command creates the heavy Spider NPC | models/drmd/spider_heavy.mdl
+[D6 Spider QA] PASS | heavy unoccupied NPC fires at a real pilot from its aimed compiled socket | shots=1 closest_mount=0.00 SU
+[D6 Spider QA] PASS | heavy walks continuously from BSP floor to wall and ceiling | floor=true wall=true ceiling=true transitions=2 along_ceiling=true last=-557.171021 0.000000 -12612.031250
+[D6 Spider QA] PASS | heavy plants independent real BSP contacts while another leg swings | world_anchors=5 feet_with_steps=6 mixed_samples=249 steps=85
+[D6 Spider QA] PASS | heavy runtime selects authored crawl and inside-corner sequences
+[D6 Spider QA] PASS | normal piloted mode enters the same real heavy Spider entity
+[D6 Spider QA] PASS | real piloted movement drives the physical body and keeps its BSP contacts | displacement=61.0 SU
+[D6 Spider QA] PASS | piloted weapon emits a tagged real projectile from the aimed compiled socket | projectiles=2 closest_mount=0.00 SU
+[D6 Spider QA] PASS | turret firing axis is independent of the movement/body forward axis | separation=89.2 deg
+[D6 Spider QA] PASS | normal exit clears both pilot references and restores the original player mode
+[D6 Spider QA] PASS | exited Spider no longer emits pilot-controlled shots
+[D6 Spider QA] COMPLETE | 22 checks | 0 failures
+Completed SourceTV demo "spider_sandbox_gm_flatgrass_qyU9ss.dem", recording time 14.6
+SourceTV GMODEMO protocol=3 network=24 duration=14.59s ticks=973 frames=475 size=521483

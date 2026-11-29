@@ -169,18 +169,40 @@ spawnmenu.AddCreationTab("Abaddon", function()
             function() RunConsoleCommand("d6_spawn_unit","hopper") end)
     end
 
-    local refill = D6_Supports.CanRefillInArena(LocalPlayer()) and "Пополнение: вкладка «Оружие» → «Выдать весь арсенал»."
-        or "Заряды пополняют ионные припасы."
+    for _, variant in ipairs({"spider_compact", "spider_heavy"}) do
+        local id = variant
+        local npc = list.Get("NPC")["d6_npc_" .. id]
+        if npc then
+            card(grid, {studioModel=npc.D6_StudioPreview}, npc.Name, "Альянс · паук-турель",
+                function() RunConsoleCommand("d6_spawn_unit", id) end)
+        end
+    end
+
+    bar, grid = page(sheet, "Паук", "icon16/controller.png",
+        "Выберите корпус для пилотирования. WASD — шаг по опоре, мышь — прицел, ЛКМ — огонь, E — выход.")
+    action(bar, "Выйти из паука", "d6_spider_mode", "exit")
+    for _, variant in ipairs({"compact", "heavy"}) do
+        local id = variant
+        local npc = list.Get("NPC")["d6_npc_spider_" .. id]
+        if npc then
+            card(grid, {studioModel=npc.D6_StudioPreview}, npc.Name, "Управлять",
+                function() RunConsoleCommand("d6_spider_mode", id) end)
+        end
+    end
+
     bar, grid = page(sheet,"Саппорты","icon16/shield.png",
-        "Выберите слот и нажмите карточку. G — пуск или возврат. Створ прикрывает без ячейки, расходуя энергию. "..refill)
+        "Выберите слот и нажмите карточку. Саппорты сопровождают и вступают в бой сами, даже без ячеек.")
     local supportSlot = chooseSlot(bar,{"Саппорт 1","Саппорт 2","Саппорт 3"})
     action(bar,"Включить / выключить полёт","6dof_toggle")
-    local launch = action(bar,"Пуск / возврат","d6_support_action")
-    launch.DoClick = function() RunConsoleCommand("d6_support_action",tostring(supportSlot())) end
+    local legacy = vgui.Create("DCheckBoxLabel",bar)
+    legacy:Dock(LEFT); legacy:SetWide(140); legacy:SetText("Клавиши G / T")
+    legacy:SetTextColor(colors.text)
+    legacy:SetConVar("d6_support_legacy_keys")
+    legacy:SetTooltip("Включить ручное усиление и смену слота, если свои клавиши не заданы.")
     for _,entry in ipairs(D6_Supports.Order) do
         local item = entry
         card(grid,{kind="support",key=item.id,mesh=item.mesh,color=item.color},item.name,
-            item.energy .. " энергии",function()
+            item.role,function()
                 local slot = tostring(supportSlot())
                 RunConsoleCommand("d6_support_set",slot,item.id)
                 RunConsoleCommand("d6_support_select",slot)

@@ -15,6 +15,7 @@ import (
 const (
 	nativeLabMap = "d6_native_flightlab"
 	hopperMap    = "gm_flatgrass"
+	spiderMap    = "gm_construct"
 )
 
 type mapChoice struct {
@@ -36,6 +37,7 @@ func targetMaps(target Target) []mapChoice {
 		maps = append(maps,
 			mapChoice{"d6_rogue_reactor", "Roguelike — Reactor"},
 			mapChoice{hopperMap, "Hopper V1 — gm_flatgrass (Sandbox)"},
+			mapChoice{spiderMap, "Паук-турель — gm_construct"},
 		)
 	}
 	return maps

@@ -287,6 +287,10 @@ end
 if not requireCheck("support manager and weapon pipeline are loaded", S and D6_Wep and D6_Actors and D6_Energy) then return end
 pilot = player.CreateNextBot("Abaddon Support QA")
 if not requireCheck("test pilot connects", IsValid(pilot)) then return end
+-- This fixture drives legacy deployments and physical contact; the zero-cell
+-- escort smoke exercises the default policy without overrides.
+pilot.D6_SupportAutoReady = {reflector=math.huge, bulwark=math.huge, interceptor=math.huge,
+    missile=math.huge, resonator=math.huge}
 pilot:GodEnable()
 
 hook.Add("StartCommand", tag, function(ply, cmd)

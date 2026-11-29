@@ -916,30 +916,53 @@ func RollbackInstallation(inst Installation) (string, error) {
 	return destination, nil
 }
 
-func validateHopperLaunch(gameDir, addonDir string) error {
-	mapFile := filepath.Join(gameDir, "maps", hopperMap+".bsp")
+func validateGModStart(gameDir, addonDir, mapName string) error {
+	mapFile := filepath.Join(gameDir, "maps", mapName+".bsp")
 	if err := regularFile(mapFile); err != nil {
-		return fmt.Errorf("Штатная карта Garry’s Mod %s не найдена в папке maps. Проверьте целостность файлов игры в Steam. %w", hopperMap, err)
+		return fmt.Errorf("Штатная карта Garry’s Mod %s не найдена в папке maps. Проверьте целостность файлов игры в Steam. %w", mapName, err)
 	}
 	f, err := os.Open(mapFile)
 	if err != nil {
-		return fmt.Errorf("Не удалось открыть штатную карту Garry’s Mod %s. %w", hopperMap, err)
+		return fmt.Errorf("Не удалось открыть штатную карту Garry’s Mod %s. %w", mapName, err)
 	}
 	defer f.Close()
 	var header [4 + 4 + 64*16 + 4]byte
 	if _, err := io.ReadFull(f, header[:]); err != nil || string(header[:4]) != "VBSP" {
-		return fmt.Errorf("Штатная карта Garry’s Mod %s повреждена. Проверьте целостность файлов игры в Steam.", hopperMap)
+		return fmt.Errorf("Штатная карта Garry’s Mod %s повреждена. Проверьте целостность файлов игры в Steam.", mapName)
 	}
-	for _, name := range []string{
+	displayName := "Hopper V1"
+	files := []string{
 		"models/drmd/hopper_v1.mdl",
 		"models/drmd/hopper_v1.vvd",
 		"models/drmd/hopper_v1.dx90.vtx",
 		"lua/entities/d6_hopper/init.lua",
 		"lua/entities/d6_hopper/shared.lua",
 		"lua/entities/d6_hopper/cl_init.lua",
-	} {
+	}
+	if mapName == spiderMap {
+		displayName = "Паук-турель"
+		files = []string{
+			"gamemodes/abaddon_spider/abaddon_spider.txt",
+			"gamemodes/abaddon_spider/gamemode/init.lua",
+			"gamemodes/abaddon_spider/gamemode/cl_init.lua",
+			"gamemodes/abaddon_spider/gamemode/shared.lua",
+			"lua/autorun/d6_spider_mode.lua",
+			"lua/entities/d6_spider_turret/init.lua",
+			"lua/entities/d6_spider_turret/shared.lua",
+			"lua/entities/d6_spider_turret/cl_init.lua",
+			"lua/entities/d6_spider_turret/spider_surface.lua",
+			"lua/entities/d6_spider_turret/spider_combat.lua",
+			"lua/entities/d6_spider_turret/spider_effects.lua",
+		}
+		for _, form := range []string{"compact", "heavy"} {
+			for _, ext := range []string{".mdl", ".vvd", ".dx90.vtx"} {
+				files = append(files, "models/drmd/spider_"+form+ext)
+			}
+		}
+	}
+	for _, name := range files {
 		if err := regularFile(filepath.Join(addonDir, filepath.FromSlash(name))); err != nil {
-			return fmt.Errorf("Hopper V1 установлен не полностью. Установите или обновите аддон Abaddon. %w", err)
+			return fmt.Errorf("%s установлен не полностью. Установите или обновите аддон Abaddon. %w", displayName, err)
 		}
 	}
 	return nil
@@ -964,8 +987,8 @@ func ConfigureLaunch(inst Installation, opts LaunchOptions) (string, []string, e
 		return "", nil, fmt.Errorf("unsupported map %q", opts.Map)
 	}
 	switch opts.Map {
-	case hopperMap:
-		if err := validateHopperLaunch(inst.GameDir, targetDir); err != nil {
+	case hopperMap, spiderMap:
+		if err := validateGModStart(inst.GameDir, targetDir, opts.Map); err != nil {
 			return "", nil, err
 		}
 	case "":
@@ -1037,7 +1060,11 @@ func ConfigureLaunch(inst Installation, opts LaunchOptions) (string, []string, e
 		args = append(args, "-console")
 	}
 	if inst.Target == TargetGMod {
-		args = append(args, "+gamemode", "sandbox")
+		mode := "sandbox"
+		if opts.Map == spiderMap {
+			mode = "abaddon_spider"
+		}
+		args = append(args, "+gamemode", mode)
 	}
 	if profile != "default" {
 		args = append(args, "+exec", configName)
