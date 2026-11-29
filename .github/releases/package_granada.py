@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Package and validate the pinned Granada update without rebuilding its tested Windows binaries."""
+"""Package a pinned release with its tested Windows binaries."""
 
 import argparse
 from datetime import datetime, timezone
@@ -204,6 +204,12 @@ def copy_evidence(evidence, source, tracked, out):
             check(data.startswith(b"\x89PNG\r\n\x1a\n") and data[12:16] == b"IHDR",
                   f"Invalid preview image: {path}")
             check(all(dimension > 0 for dimension in struct.unpack_from(">II", data, 16)), f"Empty preview: {path}")
+        elif kind == "jpeg":
+            check(data.startswith(b"\xff\xd8\xff") and data.endswith(b"\xff\xd9"),
+                  f"Invalid JPEG preview: {path}")
+        elif kind == "blend":
+            check(data.startswith((b"BLENDER", b"\x28\xb5\x2f\xfd", b"\x1f\x8b")),
+                  f"Invalid Blender master: {path}")
         else:
             raise ValueError(f"Invalid evidence type: {kind}")
         (out / name).write_bytes(data)
@@ -262,6 +268,23 @@ def compose(config, source, inputs, out, go):
         or (include_compiled and path.startswith(PAYLOAD + "models/")
             and art_keyword in PurePosixPath(path).name.casefold())
     }
+    for path in config.get("art_dependencies", []):
+        check(path in tracked, f"Missing model generator dependency: {path}")
+        art_paths[path] = tracked[path]
+    if config.get("include_material_textures", False):
+        for path in tuple(art_paths):
+            if path.startswith(PAYLOAD + "materials/") and path.endswith(".vmt"):
+                material = (source / path).read_text(encoding="utf-8")
+                for texture in re.findall(
+                    r'"?\$(?:basetexture|bumpmap|normalmap|detail|envmapmask|selfillummask|'
+                    r'phongexponenttexture|lightwarptexture)2?"?\s+"?((?:models/)?drmd/[A-Za-z0-9_./-]+)"?',
+                    material,
+                    flags=re.IGNORECASE,
+                ):
+                    dependency = PAYLOAD + f"materials/{texture.removesuffix('.vtf')}.vtf"
+                    check(dependency in tracked and (source / dependency).read_bytes().startswith(b"VTF\0"),
+                          f"Invalid texture {texture} referenced by {path}")
+                    art_paths[dependency] = tracked[dependency]
     required_art = set(config.get("required_art", {
         ART_ROOT + "hopper_v1.blend", ART_ROOT + "hopper_v1.qc",
         ART_ROOT + "hopper_v1_ref.smd", ART_ROOT + "hopper_v1_manifest.json",
