@@ -18,7 +18,11 @@
 
 **Half-Life 2 — карты и модели.** Лаунчер устанавливает `maps`, `models` и `materials` для просмотра в штатном Half-Life 2 (Steam App 220).
 
-**HL2 · Flight Lab (эксперимент).** Установите в Steam Source SDK Base 2013 Singleplayer (App 243730). Из архива `Abaddon-Native-FlightLab-Win32.zip` рядом с лаунчером перенесите папку `abaddon_native` в `steamapps/sourcemods`. Перезапустите Steam и выберите Flight Lab в лаунчере. Лаунчер ищет мод в `steamapps/sourcemods` и принимает ручной путь. Кнопка «Запустить» становится доступной после проверки `gameinfo.txt`, библиотек `bin/client.dll` и `bin/server.dll` для Win32 и карты `maps/d6_native_flightlab.bsp`. Для самостоятельной сборки используйте [исходники и инструкцию](../native/hl2/README.md).
+**HL2 · Кампания и Flight Lab.** Установите в Steam Half-Life 2 (220) и Source SDK Base 2013 Singleplayer (243730). Из актуального архива `Abaddon-Native-FlightLab-Win32.zip` рядом с лаунчером перенесите папку `abaddon_native` в `steamapps/sourcemods`. Перезапустите Steam. В лаунчере выберите «HL2 · Кампания и Flight Lab» → «Кампания HL2 — начало · Прибытие» → «Запустить». Для быстрого перехода доступны 14 глав и отдельный полигон. Если папка мода не определилась, укажите её вручную.
+
+Для кампании лаунчер проверяет поддержку режима в `server.dll`. Если карты нет в моде или SDK, лаунчер берёт её из библиотеки Half-Life 2 через параметр Source `-insert_search_path`. Для самостоятельной сборки см. [инструкцию SDK](../native/hl2/README.md).
+
+**Штатная кампания в GMod.** Подключите Half-Life 2 в меню игр Garry’s Mod, затем выберите главу в лаунчере и нажмите «Установить и запустить». Карта откроется в Sandbox. Для автоматического выбора режима используйте `d6_profile auto`.
 
 ## Что делают кнопки
 

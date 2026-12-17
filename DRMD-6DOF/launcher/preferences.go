@@ -26,7 +26,7 @@ func defaultPreferences() preferences {
 		Profiles: map[Target]targetPreferences{
 			TargetGMod:      {MapIndex: 3, Windowed: true},
 			TargetHL2:       {MapIndex: 1, Windowed: true},
-			TargetHL2Native: {MapIndex: 1, Windowed: true},
+			TargetHL2Native: {MapIndex: 2, Windowed: true},
 		},
 		targetPreferences: targetPreferences{MapIndex: 3, Windowed: true},
 	}

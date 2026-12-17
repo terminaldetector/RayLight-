@@ -222,10 +222,10 @@ func refreshNativeAvailability() {
 		_, err = validateNativeLaunch(i)
 	}
 	var enabled uintptr
-	statusLine := "Экспериментальный Flight Lab. Требуются Steam SDK Base 2013 SP и Win32-мод. См. «Диагностика»."
+	statusLine := "Требуются SDK Base 2013 SP и мод abaddon_native. Подробности в «Диагностике»."
 	if err == nil {
 		enabled = 1
-		statusLine = "Экспериментальный Flight Lab. SDK, модули Win32 и карта полигона найдены."
+		statusLine = "Мод найден. Для кампании установите Half-Life 2 в Steam и выберите главу в списке «Старт»."
 	}
 	user32.NewProc("EnableWindow").Call(controls[idRun], enabled)
 	setText(controls[idModeInfo], statusLine)
@@ -577,7 +577,7 @@ func buildUI() error {
 	label("HALF-LIFE: ABADDON", 20, 16, 750, 26)
 	label("Локальная установка и запуск · "+buildRevision, 20, 45, 750, 24)
 	label("Клиент", 20, 84, 120, 24)
-	combo(idTarget, 145, 80, 425, []string{"Garry’s Mod — игровая сборка", "Half-Life 2 — карты и модели", "HL2 · Flight Lab (эксперимент)"}, false)
+	combo(idTarget, 145, 80, 425, []string{"Garry’s Mod — игровая сборка", "Half-Life 2 — карты и модели", "HL2 · Кампания и Flight Lab"}, false)
 	control("BUTTON", "Найти игры", idDetect, 585, 79, 175, 29, 0x00010000)
 	control("STATIC", "", idModeInfo, 20, 116, 740, 34, 0)
 	label("Папка игры", 20, 160, 120, 24)

@@ -1,6 +1,6 @@
 "GameInfo"
 {
-    "game" "Half-Life: Abaddon | Native Flight Lab"
+    "game" "Half-Life: Abaddon | Campaign & Flight Lab"
     "title" "HALF-LIFE: ABADDON"
     "type" "singleplayer_only"
 

@@ -50,7 +50,7 @@ public:
 	void UpdateOnRemove();
 	int ObjectCaps() { return BaseClass::ObjectCaps() & ~FCAP_ACROSS_TRANSITION; }
 
-	void SetFlight( CBasePlayer *owner, const Vector &origin, const Vector &velocity,
+	void SetFlight( CBaseEntity *owner, const Vector &origin, const Vector &velocity,
 		const AbaddonBoltSpec &spec, unsigned int sequence );
 
 private:
@@ -97,7 +97,7 @@ void CAbaddonFlightBolt::Precache()
 	PrecacheScriptSound( AbaddonPlasmaImpactSound );
 }
 
-void CAbaddonFlightBolt::SetFlight( CBasePlayer *owner, const Vector &origin,
+void CAbaddonFlightBolt::SetFlight( CBaseEntity *owner, const Vector &origin,
 	const Vector &velocity, const AbaddonBoltSpec &spec, unsigned int sequence )
 {
 	SetOwnerEntity( owner );
@@ -205,6 +205,10 @@ void CAbaddonFlightBolt::FlightThink()
 void CAbaddonFlightBolt::Impact( trace_t &hit, CBaseEntity *owner )
 {
 	UTIL_SetOrigin( this, hit.endpos );
+	// Only the pilot is a target for patrol fire. A missed shot must not kill
+	// a scripted companion, break a lock or start a map sequence.
+	if ( owner->ClassMatches( "npc_abaddon_drone" ) && ( !hit.m_pEnt || !hit.m_pEnt->IsPlayer() ) )
+		return;
 	const bool plasma = m_iKind == ABADDON_BOLT_PLASMA;
 	const int damageType = ( plasma ? DMG_SHOCK : DMG_BULLET ) | DMG_NEVERGIB;
 	if ( !plasma )
@@ -272,7 +276,7 @@ void CAbaddonFlightBolt::PlasmaSplash( const Vector &origin, CBaseEntity *owner,
 	}
 }
 
-static bool AbaddonLaunchBolt( CBasePlayer *owner, const Vector &origin, const Vector &velocity,
+static bool AbaddonLaunchBolt( CBaseEntity *owner, const Vector &origin, const Vector &velocity,
 	const AbaddonBoltSpec &spec, unsigned int sequence )
 {
 	// A launch allocates one bolt and one trail. Leave edicts free for the map

@@ -380,7 +380,7 @@ func TestConfigureLaunchExactSteamArgumentsAndOwnedConfig(t *testing.T) {
 
 func TestConfigureLaunchHopperOnStockGModMap(t *testing.T) {
 	maps := targetMaps(TargetGMod)
-	if got := maps[len(maps)-2]; got != (mapChoice{hopperMap, "Hopper V1 — gm_flatgrass (Sandbox)"}) {
+	if got := maps[5]; got != (mapChoice{hopperMap, "Hopper V1 — gm_flatgrass (Sandbox)"}) {
 		t.Fatalf("unexpected Hopper menu entry: %#v", got)
 	}
 	for _, target := range []Target{TargetHL2, TargetHL2Native} {
@@ -451,7 +451,7 @@ func TestLaunchRejectsCommandInjectionAndUsesValidatedFallback(t *testing.T) {
 
 func TestConfigureSpiderGamemode(t *testing.T) {
 	maps := targetMaps(TargetGMod)
-	if got := maps[len(maps)-1]; got.name != spiderMap || targetAllowsMap(TargetHL2, spiderMap) || targetAllowsMap(TargetHL2Native, spiderMap) {
+	if got := maps[6]; got.name != spiderMap || targetAllowsMap(TargetHL2, spiderMap) || targetAllowsMap(TargetHL2Native, spiderMap) {
 		t.Fatalf("unexpected spider target: %#v", got)
 	}
 	inst := gameAt(t, t.TempDir(), TargetGMod)

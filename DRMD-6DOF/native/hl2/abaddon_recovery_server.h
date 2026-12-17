@@ -152,7 +152,7 @@ void CAbaddonRecovery::DropFrom( CHL2_Player *pilot, CBaseEntity *victim )
 {
     if ( !pilot->IsAbaddonFlightEnabled() || !pilot->IsAlive() || !victim ||
         !(victim->ClassMatches( "npc_manhack" ) || victim->ClassMatches( "npc_cscanner" ) ||
-          victim->ClassMatches( "npc_clawscanner" )) )
+          victim->ClassMatches( "npc_clawscanner" ) || victim->ClassMatches( "npc_abaddon_drone" )) )
         return;
     CAI_BaseNPC *npc = victim->MyNPCPointer();
     if ( !npc || npc->IRelationType( pilot ) != D_HT || gEntList.NumberOfEdicts() >= MAX_EDICTS - 64 )

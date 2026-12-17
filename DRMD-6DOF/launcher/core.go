@@ -986,13 +986,18 @@ func ConfigureLaunch(inst Installation, opts LaunchOptions) (string, []string, e
 	if !targetAllowsMap(inst.Target, opts.Map) {
 		return "", nil, fmt.Errorf("unsupported map %q", opts.Map)
 	}
-	switch opts.Map {
-	case hopperMap, spiderMap:
+	var searchPath string
+	switch {
+	case isCampaignStart(opts.Map):
+		searchPath, err = campaignSearchPath(inst, targetDir, opts.Map)
+		if err != nil {
+			return "", nil, err
+		}
+	case opts.Map == hopperMap || opts.Map == spiderMap:
 		if err := validateGModStart(inst.GameDir, targetDir, opts.Map); err != nil {
 			return "", nil, err
 		}
-	case "":
-	default:
+	case opts.Map != "":
 		mapFile := filepath.Join(targetDir, "maps", opts.Map+".bsp")
 		if err := regularFile(mapFile); err != nil {
 			return "", nil, fmt.Errorf("карта %s не установлена; сначала установите пакет Abaddon: %w", opts.Map, err)
@@ -1039,6 +1044,9 @@ func ConfigureLaunch(inst Installation, opts LaunchOptions) (string, []string, e
 		args = append(args, "-applaunch", app)
 		if inst.Target == TargetHL2Native {
 			args = append(args, "-game", targetDir)
+			if searchPath != "" {
+				args = append(args, "-insert_search_path", searchPath)
+			}
 		}
 	} else {
 		game := "garrysmod"

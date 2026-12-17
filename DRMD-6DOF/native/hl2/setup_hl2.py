@@ -10,6 +10,10 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 HEADERS = {
+    "abaddon_campaign.h": "src/game/server/hl2/abaddon_campaign.h",
+    "abaddon_campaign_drones.h": "src/game/server/hl2/abaddon_campaign_drones.h",
+    "abaddon_phasegate.h": "src/game/server/hl2/abaddon_phasegate.h",
+    "abaddon_gate_view.h": "src/game/client/hl2/abaddon_gate_view.h",
     "abaddon_flight_input.h": "src/game/client/hl2/abaddon_flight_input.h",
     "abaddon_flight_math.h": "src/game/shared/hl2/abaddon_flight_math.h",
     "abaddon_mounts.h": "src/game/shared/hl2/abaddon_mounts.h",
@@ -65,20 +69,22 @@ def patch_sdk(sdk, check_only):
 def deploy(bins, destination):
     payload = {
         Path("gameinfo.txt"): HERE / "gameinfo.txt",
+        Path("scripts/weapon_d6_phasegate.txt"): HERE / "scripts/weapon_d6_phasegate.txt",
         Path("maps/d6_native_flightlab.bsp"): HERE / "maps/d6_native_flightlab.bsp",
         Path("LICENSE"): HERE / "LICENSE",
         Path("thirdpartylegalnotices.txt"): HERE / "thirdpartylegalnotices.txt",
     }
     # Both engines load the same compiled models and surface finishes.
     art = HERE.parents[1] / "descent_scanner"
-    for model in ("shot_kinetic", "shot_arcpulse", "mine_plasma", "mine_gravity", "supply"):
+    for model in ("interceptor", "assault", "shot_kinetic", "shot_arcpulse", "mine_plasma", "mine_gravity", "supply"):
         for suffix in (".mdl", ".vvd", ".dx80.vtx", ".dx90.vtx"):
             path = Path("models/drmd") / (model + suffix)
             payload[path] = art / path
-    for material in ("armor", "canvas", "copper", "dark", "edge", "emit", "frame", "glass", "hazard", "hot", "steel"):
+    for material in ("stencil", "black_steel", "siege_cast", "turned_steel", "arc_plate", "arc_shell", "rubber",
+                     "armor", "canvas", "copper", "dark", "edge", "emit", "frame", "glass", "hazard", "hot", "steel"):
         path = Path("materials/models/drmd") / (material + ".vmt")
         payload[path] = art / path
-    for texture in ("alloy", "coating", "glass", "polymer"):
+    for texture in ("arc_shell", "siege_plate", "turned_steel", "alloy", "coating", "glass", "polymer"):
         path = Path("materials/drmd") / ("drmd_finish_" + texture + ".vtf")
         payload[path] = art / path
     available = {}

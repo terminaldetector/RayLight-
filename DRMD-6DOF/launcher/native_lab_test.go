@@ -102,13 +102,55 @@ func TestNativeFlightLabLaunchUsesOnlyRealWin32ModAndMap(t *testing.T) {
 	}
 }
 
+func TestCampaignLaunch(t *testing.T) {
+	steam := t.TempDir()
+	apps := filepath.Join(steam, "steamapps")
+	put(t, filepath.Join(steam, "steam.exe"), "Steam fixture")
+	sdk := gameAt(t, filepath.Join(apps, "common", "SDK"), TargetHL2Native)
+	sdk.SteamRoot = steam
+	put(t, filepath.Join(apps, "appmanifest_243730.acf"), `"AppState" { "appid" "243730" "installdir" "SDK" }`)
+	mod := filepath.Join(apps, "sourcemods", "abaddon_native")
+	put(t, filepath.Join(mod, "gameinfo.txt"), `"GameInfo" { "FileSystem" { "SteamAppId" "243730" } }`)
+	nativeTestDLL(t, filepath.Join(mod, "bin", "client.dll"), pe.IMAGE_FILE_MACHINE_I386, "m_bAbaddonFlight")
+	server := filepath.Join(mod, "bin", "server.dll")
+	nativeTestDLL(t, server, pe.IMAGE_FILE_MACHINE_I386, "abaddon_flight")
+	bsp := "VBSP\x14\x00\x00\x00" + strings.Repeat("\x00", 64*16+4)
+	put(t, filepath.Join(mod, "maps", nativeLabMap+".bsp"), bsp)
+	opts := LaunchOptions{Map: "d1_trainstation_01"}
+	if _, _, err := ConfigureLaunch(sdk, opts); err == nil || !strings.Contains(err.Error(), "abaddon_native") {
+		t.Fatalf("accepted old Flight Lab module: %v", err)
+	}
+	nativeTestDLL(t, server, pe.IMAGE_FILE_MACHINE_I386, "abaddon_flight\x00d6_campaign_enabled")
+	if _, _, err := ConfigureLaunch(sdk, opts); err == nil || !strings.Contains(err.Error(), opts.Map) {
+		t.Fatalf("did not detect absent retail map: %v", err)
+	}
+	hl2 := gameAt(t, filepath.Join(apps, "common", "Half-Life 2"), TargetHL2)
+	put(t, filepath.Join(apps, "appmanifest_220.acf"), `"AppState" { "appid" "220" "installdir" "Half-Life 2" }`)
+	put(t, filepath.Join(hl2.GameDir, "maps", opts.Map+".bsp"), bsp)
+	exe, args, err := ConfigureLaunch(sdk, opts)
+	want := []string{"-applaunch", "243730", "-game", mod, "-insert_search_path", mod + "," + hl2.GameDir, "-novid", "-fullscreen", "+map", opts.Map}
+	if err != nil || exe != filepath.Join(steam, "steam.exe") || !reflect.DeepEqual(args, want) {
+		t.Fatalf("wrong campaign launch: %q %q (%v)", exe, args, err)
+	}
+	if targetAllowsMap(TargetHL2, opts.Map) || targetAllowsMap(TargetHL2Native, "d1_trainstation_01;quit") {
+		t.Fatal("campaign target or map allow-list bypassed")
+	}
+	gmod := gameAt(t, filepath.Join(apps, "common", "GarrysMod"), TargetGMod)
+	put(t, filepath.Join(installationDestination(gmod), "lua", "autorun", "d6_hl2_campaign.lua"), "-- test")
+	_, args, err = ConfigureLaunch(gmod, opts)
+	want = []string{"-game", "garrysmod", "-novid", "-fullscreen", "+gamemode", "sandbox", "+map", opts.Map}
+	if err != nil || !reflect.DeepEqual(args, want) {
+		t.Fatalf("wrong Sandbox start: %q (%v)", args, err)
+	}
+}
+
 func TestPreferencesMigrateLegacyAndKeepIndependentTargets(t *testing.T) {
 	old := []byte(`{"target":"hl2-content","gmod_path":"C:/GMod","hl2_path":"D:/HL2","map_index":2,"graphics_index":2,"resolution_index":1,"windowed":false,"console":true}`)
 	saved := decodePreferences(old)
 	if saved.Target != TargetHL2 || saved.Profiles[TargetHL2] != (targetPreferences{MapIndex: 2, GraphicsIndex: 2, ResolutionIndex: 1, Console: true}) {
 		t.Fatalf("legacy profile not migrated: %+v", saved)
 	}
-	if saved.GModPath != "C:/GMod" || saved.HL2Path != "D:/HL2" || saved.Profiles[TargetGMod].MapIndex != 3 || saved.Profiles[TargetHL2Native].MapIndex != 1 {
+	if saved.GModPath != "C:/GMod" || saved.HL2Path != "D:/HL2" || saved.Profiles[TargetGMod].MapIndex != 3 || saved.Profiles[TargetHL2Native].MapIndex != 2 {
 		t.Fatalf("paths/defaults lost during migration: %+v", saved)
 	}
 	saved.Profiles[TargetHL2Native] = targetPreferences{MapIndex: 0, ResolutionIndex: 3, Windowed: true}
