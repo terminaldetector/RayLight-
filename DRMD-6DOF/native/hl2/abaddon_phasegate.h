@@ -40,6 +40,12 @@ struct AbaddonGate
     }
 };
 
+static bool AbaddonGateEnabled()
+{
+    return AbaddonCampaignEnabled() || ( gpGlobals->maxClients == 1 &&
+        !Q_stricmp( STRING( gpGlobals->mapname ), "d6_native_flightlab" ) );
+}
+
 class CWeaponD6PhaseGate : public CBaseHLCombatWeapon
 {
     DECLARE_CLASS( CWeaponD6PhaseGate, CBaseHLCombatWeapon );
@@ -47,7 +53,14 @@ class CWeaponD6PhaseGate : public CBaseHLCombatWeapon
 public:
     DECLARE_SERVERCLASS();
 
-    CWeaponD6PhaseGate() : m_flNextTransit( 0 ), m_iszMap( NULL_STRING ) { ClearPair(); }
+    CWeaponD6PhaseGate() : m_flNextTransit( 0 ), m_iszMap( NULL_STRING )
+    {
+        m_vecBlue = vec3_origin;
+        m_vecAmber = vec3_origin;
+        m_angBlue = vec3_angle;
+        m_angAmber = vec3_angle;
+        ClearPair();
+    }
 
     void Precache()
     {
@@ -63,7 +76,7 @@ public:
     void ItemPostFrame()
     {
         CHL2_Player *pilot = dynamic_cast<CHL2_Player *>( GetOwner() );
-        if ( !pilot || !AbaddonCampaignEnabled() || !AbaddonCanEquip( pilot ) )
+        if ( !pilot || !AbaddonGateEnabled() || !AbaddonCanEquip( pilot ) )
             return;
         if ( pilot->m_afButtonPressed & IN_RELOAD )
         {
@@ -92,16 +105,20 @@ public:
         if ( !m_nPlaced )
             return;
         if ( m_iszMap != gpGlobals->mapname || gpGlobals->curtime >= m_flExpires ||
-            !AbaddonCampaignEnabled() || !pilot->IsAlive() )
+            !AbaddonGateEnabled() || !pilot->IsAlive() )
         {
             ClearPair();
             return;
         }
-        if ( m_nPlaced != 3 || gpGlobals->curtime < m_flNextTransit || !AbaddonCanEquip( pilot ) ||
-            pilot->GetMoveParent() || pilot->GetUseEntity() || pilot->IsDucking() )
+        if ( m_nPlaced != 3 )
             return;
         const AbaddonGate blue( m_vecBlue.Get(), m_angBlue.Get() );
         const AbaddonGate amber( m_vecAmber.Get(), m_angAmber.Get() );
+        MoveProps( blue, amber );
+        MoveProps( amber, blue );
+        if ( gpGlobals->curtime < m_flNextTransit || !AbaddonCanEquip( pilot ) ||
+            pilot->GetMoveParent() || pilot->GetUseEntity() || pilot->IsDucking() )
+            return;
         if ( Cross( pilot, blue, amber, before, incoming ) || Cross( pilot, amber, blue, before, incoming ) )
         {
             m_flNextTransit = gpGlobals->curtime + 0.22f;
@@ -109,7 +126,91 @@ public:
         }
     }
 
+    bool RouteBolt( const trace_t &hit, float radius, Vector &position, Vector &velocity )
+    {
+        if ( m_nPlaced != 3 || !AbaddonGateEnabled() || m_iszMap != gpGlobals->mapname ||
+            m_flExpires <= gpGlobals->curtime || !hit.DidHitWorld() || hit.startsolid )
+            return false;
+        const AbaddonGate blue( m_vecBlue.Get(), m_angBlue.Get() );
+        const AbaddonGate amber( m_vecAmber.Get(), m_angAmber.Get() );
+        const bool first = DotProduct( blue.normal, hit.plane.normal ) > 0.99f &&
+            blue.center.DistToSqr( hit.endpos ) < 64 * 64;
+        const AbaddonGate &in = first ? blue : amber;
+        const AbaddonGate &out = first ? amber : blue;
+        if ( DotProduct( in.normal, hit.plane.normal ) < 0.99f )
+            return false;
+        const Vector half( radius, radius, radius );
+        const Vector relative = hit.endpos - in.center;
+        const float u = DotProduct( relative, in.right );
+        const float v = DotProduct( relative, in.up );
+        if ( fabsf( DotProduct( relative, in.normal ) - AbaddonGate::Reach( half, in.normal ) ) > 1.0f ||
+            !in.Fits( half, u, v ) || !out.Fits( half, -u, v ) )
+            return false;
+        const Vector target = out.center - out.right*u + out.up*v +
+            out.normal * ( AbaddonGate::Reach( half, out.normal ) + 3.0f );
+        trace_t freeSpace;
+        UTIL_TraceHull( target, target, -half, half, MASK_SHOT_HULL, NULL, COLLISION_GROUP_PROJECTILE, &freeSpace );
+        if ( freeSpace.DidHit() )
+            return false;
+        position = target;
+        velocity = in.RotateTo( out, velocity );
+        return true;
+    }
+
 private:
+    // Only transport compact, free bodies. Named puzzle pieces, held props
+    // and constrained assemblies remain under the map's own control.
+    void MoveProps( const AbaddonGate &in, const AbaddonGate &out )
+    {
+        CBaseEntity *prop;
+        for ( CEntitySphereQuery nearGate( in.center, 112 ); ( prop = nearGate.GetCurrentEntity() ) != NULL;
+            nearGate.NextEntity() )
+        {
+            if ( !prop->ClassMatches( "prop_physics" ) || prop->GetMoveParent() ||
+                prop->GetEntityName() != NULL_STRING || prop->GetMoveType() != MOVETYPE_VPHYSICS )
+                continue;
+            IPhysicsObject *body = prop->VPhysicsGetObject();
+            if ( !body || !body->IsMoveable() || body->IsAsleep() || body->IsAttachedToConstraint( false ) ||
+                ( body->GetGameFlags() & FVPHYSICS_PLAYER_HELD ) )
+                continue;
+            const Vector half = ( prop->WorldAlignMaxs() - prop->WorldAlignMins() ) * 0.5f;
+            const float radius = half.Length();
+            if ( radius >= 33 )
+                continue;
+            Vector motion;
+            body->GetVelocity( &motion, NULL );
+            const float speed = -DotProduct( motion, in.normal );
+            if ( speed < 5 )
+                continue;
+            const Vector center = prop->WorldSpaceCenter();
+            const float gap = DotProduct( center - in.center, in.normal ) - AbaddonGate::Reach( half, in.normal );
+            if ( gap < -1 || gap > speed * TICK_INTERVAL + 1 )
+                continue;
+            const Vector contact = center + motion * MAX( 0.0f, gap / speed );
+            const Vector relative = contact - in.center;
+            const float u = DotProduct( relative, in.right );
+            const float v = DotProduct( relative, in.up );
+            if ( !in.Fits( half, u, v ) || !out.Fits( half, -u, v ) )
+                continue;
+            trace_t path;
+            UTIL_TraceHull( center, contact, -half, half, MASK_SOLID, prop, COLLISION_GROUP_NONE, &path );
+            if ( path.DidHit() && !path.DidHitWorld() )
+                continue;
+            const Vector target = out.center - out.right*u + out.up*v + out.normal*(radius + 4);
+            const Vector bounds( radius, radius, radius );
+            UTIL_TraceHull( target, target, -bounds, bounds, MASK_SOLID, prop, COLLISION_GROUP_NONE, &path );
+            if ( path.DidHit() )
+                continue;
+            Vector forward, up;
+            AngleVectors( prop->GetAbsAngles(), &forward, NULL, &up );
+            QAngle rotation;
+            VectorAngles( in.RotateTo( out, forward ), in.RotateTo( out, up ), rotation );
+            const Vector origin = target - in.RotateTo( out, center - prop->GetAbsOrigin() );
+            const Vector velocity = in.RotateTo( out, motion );
+            prop->Teleport( &origin, &rotation, &velocity );
+        }
+    }
+
     bool Place( CHL2_Player *pilot, bool amber )
     {
         Vector aim;
@@ -177,13 +278,18 @@ private:
 
         float u = DotProduct( delta, in.right );
         float v = DotProduct( delta, in.up );
-        if ( fabsf( in.normal.z ) < 0.01f && v < -15 && v >= -24 )
-            v = -15; // place the feet just inside the curved bottom of a wall opening
-        if ( !in.Fits( half, u, v ) )
+        // A walking player's eye is above the hull centre. Ease the contact
+        // toward the middle of the opening only after the centre has entered.
+        const float x = u / 32.0f, y = v / 42.0f;
+        if ( x*x + y*y > 1 )
             return false;
-        if ( !out.Fits( half, -u, v ) )
-            u = v = 0;
-        if ( !out.Fits( half, -u, v ) )
+        for ( int step = 0; step < 4 && ( !in.Fits( half, u, v ) || !out.Fits( half, -u, v ) ); ++step )
+        {
+            const float scale = float( 3-step ) / ( 4-step );
+            u *= scale;
+            v *= scale;
+        }
+        if ( !in.Fits( half, u, v ) || !out.Fits( half, -u, v ) )
             return false;
         const Vector destination = out.center - out.right * u + out.up * v
             + out.normal * ( AbaddonGate::Reach( half, out.normal ) + 7 );
@@ -254,9 +360,16 @@ END_DATADESC()
 CON_COMMAND( d6_portal, "Select the Abaddon phase gun, or switch back to the flight mounts" )
 {
     CHL2_Player *pilot = dynamic_cast<CHL2_Player *>( UTIL_GetCommandClient() );
-    if ( !AbaddonCampaignEnabled() || !AbaddonCanEquip( pilot ) )
+    if ( !AbaddonGateEnabled() || !AbaddonCanEquip( pilot ) )
         return;
     CBaseCombatWeapon *gate = pilot->Weapon_OwnsThisType( "weapon_d6_phasegate" );
+    if ( !gate )
+    {
+        pilot->GiveNamedItem( "weapon_d6_phasegate" );
+        gate = pilot->Weapon_OwnsThisType( "weapon_d6_phasegate" );
+        if ( pilot->GetActiveWeapon() == gate )
+            return;
+    }
     if ( gate && pilot->GetActiveWeapon() != gate )
         pilot->Weapon_Switch( gate );
     else if ( gate && pilot->IsAbaddonFlightEnabled() )

@@ -182,6 +182,23 @@ void CAbaddonFlightBolt::FlightThink()
 		const Vector origin = GetAbsOrigin();
 		trace_t hit;
 		AbaddonTraceBolt( origin, origin + delta, m_flHullRadius, this, owner, &hit );
+		if ( hit.DidHitWorld() && owner->IsPlayer() )
+		{
+			CBasePlayer *pilot = ToBasePlayer( owner );
+			CWeaponD6PhaseGate *gate = static_cast<CWeaponD6PhaseGate *>( pilot->Weapon_OwnsThisType( "weapon_d6_phasegate" ) );
+			Vector exit;
+			if ( gate && gate->RouteBolt( hit, m_flHullRadius, exit, m_vecFlightVelocity ) )
+			{
+				const float remainder = ( 1.0f - hit.fraction ) * elapsed * ( travel / distance );
+				// Detach the trail before relocating the emitter across the map.
+				if ( m_hTrail )
+				{
+					UTIL_Remove( m_hTrail );
+					m_hTrail = NULL;
+				}
+				AbaddonTraceBolt( exit, exit + m_vecFlightVelocity * remainder, m_flHullRadius, this, owner, &hit );
+			}
+		}
 		if ( hit.DidHit() )
 		{
 			SetThink( NULL );

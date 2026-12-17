@@ -251,6 +251,14 @@ func chooseTarget() {
 		setChoice(idPath, 0)
 	}
 	modPath := prefs.NativeModPath
+	// The portable campaign ships both DLLs next to this launcher. Preserve
+	// an explicitly selected, compatible mod when switching between profiles.
+	if t == TargetHL2Native && !nativeSourceModule(filepath.Join(modPath, "bin", "server.dll"), "d6_campaign_enabled") {
+		bundled := filepath.Join(bundleRoot, "abaddon_native")
+		if regularFile(filepath.Join(bundled, "gameinfo.txt")) == nil {
+			modPath = bundled
+		}
+	}
 	if t == TargetHL2Native && modPath == "" {
 		for _, i := range detected {
 			if i.Target == t && strings.EqualFold(i.Root, textOf(controls[idPath])) {

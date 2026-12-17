@@ -198,7 +198,7 @@ index bcf715a..bbfc086 100644
  	{
  #ifdef PORTAL
 diff --git a/src/game/server/hl2/hl2_player.cpp b/src/game/server/hl2/hl2_player.cpp
-index e7583f5..f76505d 100644
+index e7583f5..db0729f 100644
 --- a/src/game/server/hl2/hl2_player.cpp
 +++ b/src/game/server/hl2/hl2_player.cpp
 @@ -13,6 +13,7 @@
@@ -213,12 +213,12 @@ index e7583f5..f76505d 100644
  #include "portal_player.h"
  #endif // PORTAL
  
++#include "abaddon_campaign.h"
++#include "abaddon_phasegate.h"
 +#include "abaddon_projectile_server.h"
 +#include "abaddon_mine_server.h"
 +#include "abaddon_recovery_server.h"
-+#include "abaddon_campaign.h"
 +#include "abaddon_campaign_drones.h"
-+#include "abaddon_phasegate.h"
 +
  // memdbgon must be the last include file in a .cpp file!!!
  #include "tier0/memdbgon.h"
@@ -649,7 +649,7 @@ index e7583f5..f76505d 100644
 +		if ( CanAbaddonFly() )
 +		{
 +			CBaseCombatWeapon *active = GetActiveWeapon();
-+			if ( active && active->ClassMatches( "weapon_d6_phasegate" ) && AbaddonCampaignEnabled() )
++			if ( active && active->ClassMatches( "weapon_d6_phasegate" ) && AbaddonGateEnabled() )
 +			{
 +				active->ItemPostFrame();
 +				FireAbaddonMounts( m_nButtons & ~( IN_ATTACK | IN_ATTACK2 ) );

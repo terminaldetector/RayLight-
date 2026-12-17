@@ -44,6 +44,7 @@ private:
         rim.m_flLife = 0.105f;
         rim.m_flWidth = rim.m_flEndWidth = 4;
         rim.m_flAmplitude = rim.m_flSpeed = rim.m_flFadeLength = rim.m_flHaloScale = 0;
+        rim.m_nStartFrame = 0;
         rim.m_flFrameRate = 1;
         rim.m_nSegments = 2;
         rim.m_bRenderable = true;

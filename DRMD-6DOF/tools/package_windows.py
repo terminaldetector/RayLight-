@@ -80,10 +80,8 @@ def main():
     parser.add_argument("--runtime-only", action="store_true",
                         help="Package the launcher, installable content and native lab source without authoring assets")
     parser.add_argument("--launcher-exe", type=Path, help="Use a prebuilt Windows x64 GUI Abaddon launcher")
-    parser.add_argument("--native-archive", type=Path, help="Include the built Win32 Flight Lab ZIP in the full archive")
+    parser.add_argument("--native-archive", type=Path, help="Include the Win32 SDK build, unpacked for a portable runtime or nested in the full archive")
     args = parser.parse_args()
-    if args.runtime_only and args.native_archive:
-        parser.error("--native-archive requires the full archive")
     repo = Path(__file__).resolve().parents[2]
     if run("git", "status", "--porcelain", "--untracked-files=normal", cwd=repo):
         raise SystemExit("Commit all source changes before packaging a pinned build.")
@@ -157,9 +155,22 @@ def main():
             manifest_bytes = (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode()
             add("abaddon-build.json", manifest_bytes)
             if native_content is not None:
-                name = args.native_archive.name
-                provenance["native_windows_game_dlls"] = "included-as-native-archive"
-                provenance["native_archive"] = {"name": name, "sha256": add(name, native_content)}
+                if args.runtime_only:
+                    with zipfile.ZipFile(io.BytesIO(native_content)) as native:
+                        for entry in native.infolist():
+                            if entry.is_dir() or not entry.filename.startswith("abaddon_native/"):
+                                continue
+                            parts = entry.filename.split("/")
+                            if any(part in ("", ".", "..") for part in parts) or "\\" in entry.filename or ":" in entry.filename:
+                                raise ValueError(f"Unsafe native archive path: {entry.filename}")
+                            add(entry.filename, native.read(entry))
+                    provenance["native_windows_game_dlls"] = "abaddon_native/bin"
+                    provenance["hl2-native"] = "campaign-and-flight-lab"
+                    provenance["native_archive_sha256"] = hashlib.sha256(native_content).hexdigest()
+                else:
+                    name = args.native_archive.name
+                    provenance["native_windows_game_dlls"] = "included-as-native-archive"
+                    provenance["native_archive"] = {"name": name, "sha256": add(name, native_content)}
             add("BUILD_INFO.json", (json.dumps(provenance, ensure_ascii=False, indent=2) + "\n").encode())
             add(executable.name, executable.read_bytes())
             go_license = Path(run(args.go, "env", "GOROOT", env=env)) / "LICENSE"
