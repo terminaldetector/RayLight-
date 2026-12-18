@@ -49,22 +49,41 @@ inline Vec3 FlightWish(const FlightBasis& basis, float forward, float side, floa
     return LimitLength(basis.forward * forward + basis.right * side + basis.up * lift, 1.0f);
 }
 
-inline Vec3 StepFlight(const Vec3& velocity, const Vec3& wish, float seconds)
+const float FlightCruiseSpeed = 2200.0f;
+const float FlightDashSpeed = 3200.0f;
+const float FlightDashCooldown = 1.20f;
+
+inline Vec3 FlightDash(const FlightBasis& basis, const Vec3& wish)
+{
+    const float magnitudeSquared = wish.LengthSquared();
+    const Vec3 direction = magnitudeSquared > 0.000001f
+        ? wish * (1.0f / std::sqrt(magnitudeSquared)) : basis.forward;
+    return direction * FlightDashSpeed;
+}
+
+inline Vec3 StepFlight(const Vec3& velocity, const Vec3& wish, float seconds, bool braking = false)
 {
     const float acceleration = 4200.0f;
-    const float maxSpeed = 2200.0f;
     const float coastDrag = 0.52f;
+    const float brakeDrag = 9.0f;
 
     if (seconds <= 0.0f)
         return velocity;
     if (seconds > 0.1f)
         seconds = 0.1f;
 
+    // Both drags preserve direction, so a brake damps forward, strafe and lift
+    // equally at any attitude. A brake wins over acceleration until released.
+    const Vec3 boundedVelocity = LimitLength(velocity, FlightDashSpeed);
+    if (braking)
+        return boundedVelocity * std::exp(-brakeDrag * seconds);
     if (wish.LengthSquared() < 0.000001f)
-        return LimitLength(velocity * std::exp(-coastDrag * seconds), maxSpeed);
+        return boundedVelocity * std::exp(-coastDrag * seconds);
 
-    const Vec3 target = LimitLength(wish, 1.0f) * maxSpeed;
-    return LimitLength(velocity + LimitLength(target - velocity, acceleration * seconds), maxSpeed);
+    // Velocity normally cannot exceed cruise speed. A dash may exceed it,
+    // and ordinary thrust can only steer that velocity back toward cruise.
+    const Vec3 target = LimitLength(wish, 1.0f) * FlightCruiseSpeed;
+    return boundedVelocity + LimitLength(target - boundedVelocity, acceleration * seconds);
 }
 }  // namespace abaddon
 

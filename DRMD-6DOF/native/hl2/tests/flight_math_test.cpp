@@ -6,6 +6,7 @@
 namespace
 {
 using abaddon::FlightBasis;
+using abaddon::FlightDash;
 using abaddon::FlightWish;
 using abaddon::StepFlight;
 using abaddon::Vec3;
@@ -77,6 +78,20 @@ int main()
     const Vec3 previous(1430, -216, 180);
     const Vec3 redirected = StepFlight(previous, Vec3(0, 0, 1), .02f);
     Check("changing thrust axis preserves inertia", Length(redirected - previous) <= 84.005f && redirected.z > previous.z);
+
+    Check("dash without thrust follows the nose", Near(FlightDash(pitched, idle), Vec3(0, 0, abaddon::FlightDashSpeed)));
+    Check("dash follows selected local strafe and lift while rolled",
+        Near(FlightDash(banked, FlightWish(banked, 0, 1, 1)),
+            Vec3(0, -1, -1) * (abaddon::FlightDashSpeed / std::sqrt(2.0f))));
+    const Vec3 boosted = FlightDash(level, forward);
+    Check("dash speed recedes smoothly to cruise instead of snapping in the next command",
+        Near(StepFlight(boosted, forward, .1f), Vec3(abaddon::FlightDashSpeed - 420.0f, 0, 0)) &&
+        Near(Simulate(boosted, forward, 1.0f, 66), Vec3(abaddon::FlightCruiseSpeed, 0, 0)));
+    Check("braking overrides thrust and damps all local velocity components",
+        Near(StepFlight(cruising, forward, .1f, true), cruising * std::exp(-.9f)));
+    Check("braking a dash is stable across command subdivisions",
+        Near(StepFlight(boosted, idle, .1f, true),
+            StepFlight(StepFlight(boosted, idle, .04f, true), idle, .06f, true), .02f));
 
     std::cout << passed << " passed, " << failed << " failed\n";
     return failed == 0 ? 0 : 1;
