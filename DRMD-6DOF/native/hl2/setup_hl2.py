@@ -12,6 +12,7 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 HEADERS = {
+    "abaddon_reactor_server.h": "src/game/server/hl2/abaddon_reactor_server.h",
     "abaddon_flight_input.h": "src/game/client/hl2/abaddon_flight_input.h",
     "abaddon_flight_math.h": "src/game/shared/hl2/abaddon_flight_math.h",
     "abaddon_mounts.h": "src/game/shared/hl2/abaddon_mounts.h",
@@ -70,7 +71,7 @@ NATIVE_MODELS = (
     "shot_kinetic", "shot_arcpulse", "mine_plasma", "mine_gravity", "supply",
     "scanner_player", "mount_pulse", "mount_arc", "mount_joint", "mine_hatch",
     "interceptor", "combine_elite", "combine_arc_elite", "shot_rocket", "shot_ion",
-    "support_reflector", "mount_field", "hopper_v1", "spider_compact", "spider_heavy",
+    "node_dark", "support_reflector", "mount_field", "hopper_v1", "spider_compact", "spider_heavy",
 )
 
 
@@ -124,6 +125,8 @@ def deploy(bins, destination, profile="sdk"):
     }
     art = HERE.parents[1] / "descent_scanner"
     payload.update(native_art(art))
+    arena = Path("maps/d6_rogue_reactor.bsp")
+    payload[arena] = art / arena
     available = {}
     for extension in ("so", "dll"):
         modules = tuple(f"{name}.{extension}" for name in ("client", "server"))
