@@ -2,6 +2,7 @@
 #define ABADDON_REACTOR_SERVER_H
 
 #include "igamesystem.h"
+#include "IEffects.h"
 #include "itempents.h"
 #include "recipientfilter.h"
 
