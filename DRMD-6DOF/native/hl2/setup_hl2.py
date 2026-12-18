@@ -135,8 +135,9 @@ def deploy(bins, destination, profile="sdk"):
     }
     art = HERE.parents[1] / "descent_scanner"
     payload.update(native_art(art))
-    arena = Path("maps/d6_rogue_reactor.bsp")
-    payload[arena] = art / arena
+    for arena in ("d6_rogue_reactor", "d6_reactor_escape"):
+        path = Path("maps") / (arena + ".bsp")
+        payload[path] = art / path
     for name in ("scripts/weapon_d6_phasegate.txt", "scripts/abaddon_hudlayout.res", "resource/abaddon_native_english.txt",
                  "resource/abaddon_native_russian.txt", "materials/vgui/abaddon_rear_view.vmt"):
         payload[Path(name)] = HERE / name

@@ -44,7 +44,8 @@ static bool AbaddonGateEnabled()
 {
     return AbaddonCampaignEnabled() || ( gpGlobals->maxClients == 1 &&
         ( !Q_stricmp( STRING( gpGlobals->mapname ), "d6_native_flightlab" ) ||
-          !Q_stricmp( STRING( gpGlobals->mapname ), "d6_rogue_reactor" ) ) );
+          !Q_stricmp( STRING( gpGlobals->mapname ), "d6_rogue_reactor" ) ||
+          !Q_stricmp( STRING( gpGlobals->mapname ), "d6_reactor_escape" ) ) );
 }
 
 class CWeaponD6PhaseGate : public CBaseHLCombatWeapon
@@ -255,6 +256,8 @@ private:
         if ( ( m_nPlaced & ( amber ? 1 : 2 ) ) && ( center - other ).LengthSqr() < 116 * 116 )
             return false;
 
+        if ( pilot->IsAbaddonFlightEnabled() && !pilot->TrySpendAbaddonEnergy( 18 ) )
+            return false;
         if ( amber ) { m_vecAmber = center; m_angAmber = angles; }
         else { m_vecBlue = center; m_angBlue = angles; }
         m_nPlaced = m_nPlaced.Get() | ( amber ? 2 : 1 );

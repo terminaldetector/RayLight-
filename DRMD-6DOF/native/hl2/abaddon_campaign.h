@@ -63,6 +63,7 @@ static void AbaddonGiveCampaignArsenal( CHL2_Player *pilot )
         if ( missing > 0 )
             pilot->GiveAmmo( missing, id, true );
     }
+    pilot->MarkAbaddonCampaignArsenalGranted();
     ClientPrint( pilot, HUD_PRINTCONSOLE, "Abaddon: arsenal ready. d6_portal selects the phase gun. d6_campaign_spawn calls a patrol.\n" );
 }
 
