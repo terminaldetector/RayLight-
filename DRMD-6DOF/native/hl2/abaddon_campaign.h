@@ -34,10 +34,7 @@ bool AbaddonCampaignEnabled()
 
 static bool AbaddonCanEquip( CHL2_Player *pilot )
 {
-    return pilot && pilot->IsAlive() && !pilot->IsObserver() && !pilot->IsInAVehicle() &&
-        !( pilot->GetFlags() & ( FL_FROZEN | FL_ATCONTROLS ) ) &&
-        ( !pilot->GetViewEntity() || pilot->GetViewEntity() == pilot ) &&
-        pilot->GetMoveType() == MOVETYPE_WALK && pilot->IsAllowedToPickupWeapons();
+    return pilot && pilot->CanAbaddonFly() && pilot->IsAllowedToPickupWeapons();
 }
 
 static const char *const AbaddonCampaignWeapons[] = {
