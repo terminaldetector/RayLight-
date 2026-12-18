@@ -1,14 +1,10 @@
-name: Abaddon native Win32 SDK experiment
+name: Abaddon HL2 native Win32
 
 on:
   pull_request:
     paths:
       - 'DRMD-6DOF/native/hl2/**'
-      - 'DRMD-6DOF/descent_scanner/models/drmd/shot_kinetic.*'
-      - 'DRMD-6DOF/descent_scanner/models/drmd/shot_arcpulse.*'
-      - 'DRMD-6DOF/descent_scanner/models/drmd/mine_plasma.*'
-      - 'DRMD-6DOF/descent_scanner/models/drmd/mine_gravity.*'
-      - 'DRMD-6DOF/descent_scanner/models/drmd/supply.*'
+      - 'DRMD-6DOF/descent_scanner/models/drmd/**'
       - 'DRMD-6DOF/descent_scanner/materials/**'
       - '.github/workflows/abaddon-native-win32.yml'
   workflow_dispatch:
@@ -24,7 +20,8 @@ jobs:
       - name: Exercise flight, mounts, mines and recovery
         working-directory: DRMD-6DOF/native/hl2/tests
         run: |
-          for suite in flight_math mounts mine_bay recovery; do
+          for source in *_test.cpp; do
+            suite="${source%_test.cpp}"
             g++ -std=c++11 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all "${suite}_test.cpp" -o "$RUNNER_TEMP/$suite"
             "$RUNNER_TEMP/$suite"
           done
@@ -204,6 +201,16 @@ jobs:
             checks = @('PE32 DLL', 'i386', 'CreateInterface export', 'AbaddonMountShot')
             live_client = 'not-run'
           } | ConvertTo-Json | Set-Content -Path (Join-Path $artifact 'BUILD_INFO.json') -Encoding utf8
+          $campaign = Join-Path $env:RUNNER_TEMP 'abaddon-hl2-campaign-win32'
+          python DRMD-6DOF/native/hl2/setup_hl2.py deploy $bin (Join-Path $campaign 'abaddon_campaign') --profile campaign
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to stage the retail campaign mod.' }
+          Copy-Item (Join-Path $artifact 'BUILD_INFO.json') (Join-Path $campaign 'BUILD_INFO.json')
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Abaddon-HL2-Campaign-Win32
+          path: ${{ runner.temp }}/abaddon-hl2-campaign-win32
+          if-no-files-found: error
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         with:
           name: Abaddon-Native-Win32
