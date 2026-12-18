@@ -12,7 +12,10 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 HEADERS = {
-    "abaddon_gate_server.h": "src/game/server/hl2/abaddon_gate_server.h",
+    "abaddon_campaign.h": "src/game/server/hl2/abaddon_campaign.h",
+    "abaddon_campaign_drones.h": "src/game/server/hl2/abaddon_campaign_drones.h",
+    "abaddon_phasegate.h": "src/game/server/hl2/abaddon_phasegate.h",
+    "abaddon_gate_view.h": "src/game/client/hl2/abaddon_gate_view.h",
     "abaddon_enemy_server.h": "src/game/server/hl2/abaddon_enemy_server.h",
     "abaddon_support_api.h": "src/game/server/hl2/abaddon_support_api.h",
     "abaddon_support_server.h": "src/game/server/hl2/abaddon_support_server.h",
@@ -77,7 +80,7 @@ def patch_sdk(sdk, check_only):
 NATIVE_MODELS = (
     "shot_kinetic", "shot_arcpulse", "mine_plasma", "mine_gravity", "supply",
     "scanner_player", "mount_pulse", "mount_arc", "mount_joint", "mine_hatch",
-    "interceptor", "combine_elite", "combine_arc_elite", "shot_rocket", "shot_ion",
+    "interceptor", "assault", "combine_elite", "combine_arc_elite", "shot_rocket", "shot_ion",
     "node_dark", "support_reflector", "mount_field", "hopper_v1", "spider_compact", "spider_heavy",
 )
 
@@ -134,7 +137,7 @@ def deploy(bins, destination, profile="sdk"):
     payload.update(native_art(art))
     arena = Path("maps/d6_rogue_reactor.bsp")
     payload[arena] = art / arena
-    for name in ("scripts/abaddon_hudlayout.res", "resource/abaddon_native_english.txt",
+    for name in ("scripts/weapon_d6_phasegate.txt", "scripts/abaddon_hudlayout.res", "resource/abaddon_native_english.txt",
                  "resource/abaddon_native_russian.txt", "materials/vgui/abaddon_rear_view.vmt"):
         payload[Path(name)] = HERE / name
     available = {}

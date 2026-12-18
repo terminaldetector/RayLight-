@@ -2,6 +2,7 @@ if SERVER then AddCSLuaFile() end
 
 SWEP.Base = "weapon_base"
 SWEP.PrintName = "Фазовая пушка"
+SWEP.Instructions = "ЛКМ / ПКМ — поставить два портала на прочной поверхности. R — закрыть пару."
 SWEP.Category = "Half-Life: Abaddon / Оружие"
 SWEP.ScriptedEntityType = "d6_weapon"
 SWEP.Spawnable = true
@@ -20,7 +21,8 @@ function SWEP:Initialize() self:SetHoldType(self.HoldType) end
 
 local function openGate(wep, polarity)
     local owner = wep:GetOwner()
-    if not IsValid(owner) or not owner.D6On or not D6_Session.IsArena() then return end
+    if not IsValid(owner) or not owner:Alive() or owner:InVehicle() then return end
+    if not (owner.D6On and D6_Session.IsArena()) and not D6_Campaign.IsEnabled() then return end
     if not D6_Gates.Place(owner, wep, polarity) then
         wep:SetNextPrimaryFire(CurTime() + 0.23)
         wep:SetNextSecondaryFire(CurTime() + 0.23)
@@ -38,6 +40,33 @@ end
 
 function SWEP:SecondaryAttack()
     if SERVER then openGate(self, 2) end
+end
+
+function SWEP:Reload()
+    local owner = self:GetOwner()
+    if SERVER and IsValid(owner) and owner:KeyPressed(IN_RELOAD) then
+        D6_Gates.RemovePair(owner)
+    end
+end
+
+if CLIENT then
+    local colors = {Color(95, 226, 214), Color(255, 166, 94)}
+    function SWEP:DrawHUD()
+        local owner = self:GetOwner()
+        if not IsValid(owner) or owner:GetNWBool("D6On") then return end
+        local x, y = ScrW()/2, ScrH()/2
+        surface.SetDrawColor(255, 255, 255, 230)
+        surface.DrawRect(x-1, y-1, 3, 3)
+        for i, color in ipairs(colors) do
+            local placed = IsValid(self:GetNWEntity("D6_PhaseGate" .. i))
+            local side = i == 1 and -1 or 1
+            surface.SetDrawColor(color.r, color.g, color.b, placed and 255 or 100)
+            for step = -8, 8 do
+                local a = step * math.pi/24
+                surface.DrawRect(x + side*math.cos(a)*13, y + math.sin(a)*16, placed and 3 or 1, 2)
+            end
+        end
+    end
 end
 
 function SWEP:DrawWorldModel()
