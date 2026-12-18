@@ -3,7 +3,9 @@
 import argparse
 import filecmp
 from pathlib import Path
+import re
 import shutil
+import struct
 import subprocess
 import tempfile
 
@@ -62,25 +64,66 @@ def patch_sdk(sdk, check_only):
     print("Abaddon overlay applies cleanly." if check_only else "Abaddon overlay applied.")
 
 
-def deploy(bins, destination):
+# Compiled Source models used by the native factories and cockpit. Derive their
+# material slots from the studio header so a paint/skin change follows the model.
+NATIVE_MODELS = (
+    "shot_kinetic", "shot_arcpulse", "mine_plasma", "mine_gravity", "supply",
+    "scanner_player", "mount_pulse", "mount_arc", "mount_joint", "mine_hatch",
+    "interceptor", "combine_elite", "combine_arc_elite", "shot_rocket", "shot_ion",
+    "support_reflector", "mount_field", "hopper_v1", "spider_compact", "spider_heavy",
+)
+
+
+def native_art(art):
+    payload = {}
+    materials = set()
+    for model in NATIVE_MODELS:
+        base = Path("models/drmd") / model
+        mdl = (art / base.with_suffix(".mdl")).read_bytes()
+        if mdl[:4] != b"IDST" or struct.unpack_from("<I", mdl, 4)[0] != 48:
+            raise ValueError(f"{model}: expected Source 2013 studio model v48")
+        for suffix, checksum_offset in ((".mdl", 8), (".vvd", 8), (".dx80.vtx", 16), (".dx90.vtx", 16)):
+            path = base.with_suffix(suffix)
+            with (art / path).open("rb") as stream:
+                stream.seek(checksum_offset)
+                if stream.read(4) != mdl[8:12]:
+                    raise ValueError(f"{path}: does not belong to this model")
+            payload[path] = art / path
+        count, table, dirs, directory_table = struct.unpack_from("<4I", mdl, 204)
+        def string_at(offset):
+            return mdl[offset:mdl.index(b"\0", offset)].decode("ascii").replace("\\", "/")
+        directories = [string_at(struct.unpack_from("<I", mdl, directory_table + 4*i)[0])
+                       for i in range(dirs)]
+        for index in range(count):
+            entry = table + 64 * index
+            name = string_at(entry + struct.unpack_from("<I", mdl, entry)[0])
+            candidates = [Path("materials") / directory / (name + ".vmt") for directory in directories]
+            material = next((path for path in candidates if (art / path).is_file()), None)
+            if material is None:
+                raise ValueError(f"{model}: missing studio material {name}")
+            materials.add(material)
+
+    for path in sorted(materials):
+        payload[path] = art / path
+        content = (art / path).read_text()
+        for name in re.findall(r'"\$(?:basetexture|bumpmap|detail|envmapmask)"\s+"([^"]+)"', content, re.I):
+            if name.lower().startswith("drmd/"):
+                texture = Path("materials") / (name + ".vtf")
+                if not (art / texture).is_file():
+                    raise ValueError(f"{path}: missing texture {name}")
+                payload[texture] = art / texture
+    return payload
+
+
+def deploy(bins, destination, profile="sdk"):
     payload = {
-        Path("gameinfo.txt"): HERE / "gameinfo.txt",
+        Path("gameinfo.txt"): HERE / ("gameinfo_campaign.txt" if profile == "campaign" else "gameinfo.txt"),
         Path("maps/d6_native_flightlab.bsp"): HERE / "maps/d6_native_flightlab.bsp",
         Path("LICENSE"): HERE / "LICENSE",
         Path("thirdpartylegalnotices.txt"): HERE / "thirdpartylegalnotices.txt",
     }
-    # Both engines load the same compiled models and surface finishes.
     art = HERE.parents[1] / "descent_scanner"
-    for model in ("shot_kinetic", "shot_arcpulse", "mine_plasma", "mine_gravity", "supply"):
-        for suffix in (".mdl", ".vvd", ".dx80.vtx", ".dx90.vtx"):
-            path = Path("models/drmd") / (model + suffix)
-            payload[path] = art / path
-    for material in ("armor", "canvas", "copper", "dark", "edge", "emit", "frame", "glass", "hazard", "hot", "steel"):
-        path = Path("materials/models/drmd") / (material + ".vmt")
-        payload[path] = art / path
-    for texture in ("alloy", "coating", "glass", "polymer"):
-        path = Path("materials/drmd") / ("drmd_finish_" + texture + ".vtf")
-        payload[path] = art / path
+    payload.update(native_art(art))
     available = {}
     for extension in ("so", "dll"):
         modules = tuple(f"{name}.{extension}" for name in ("client", "server"))
@@ -119,11 +162,12 @@ def main():
     package = commands.add_parser("deploy", help="Install the built native test mod")
     package.add_argument("bins", type=Path, help="Directory with the built client and server binaries")
     package.add_argument("destination", type=Path, help="New directory under steamapps/sourcemods")
+    package.add_argument("--profile", choices=("sdk", "campaign"), default="sdk")
     args = parser.parse_args()
     if args.command == "patch":
         patch_sdk(args.sdk, args.check)
     else:
-        deploy(args.bins, args.destination)
+        deploy(args.bins, args.destination, args.profile)
 
 
 if __name__ == "__main__":
