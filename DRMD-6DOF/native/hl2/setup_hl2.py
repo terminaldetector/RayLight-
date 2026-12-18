@@ -12,6 +12,13 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 HEADERS = {
+    "abaddon_gate_server.h": "src/game/server/hl2/abaddon_gate_server.h",
+    "abaddon_enemy_server.h": "src/game/server/hl2/abaddon_enemy_server.h",
+    "abaddon_support_api.h": "src/game/server/hl2/abaddon_support_api.h",
+    "abaddon_support_server.h": "src/game/server/hl2/abaddon_support_server.h",
+    "abaddon_flight_view.h": "src/game/client/hl2/abaddon_flight_view.h",
+    "abaddon_machine.h": "src/game/server/hl2/abaddon_machine.h",
+    "abaddon_machine_server.h": "src/game/server/hl2/abaddon_machine_server.h",
     "abaddon_reactor_server.h": "src/game/server/hl2/abaddon_reactor_server.h",
     "abaddon_flight_input.h": "src/game/client/hl2/abaddon_flight_input.h",
     "abaddon_flight_math.h": "src/game/shared/hl2/abaddon_flight_math.h",
@@ -127,6 +134,9 @@ def deploy(bins, destination, profile="sdk"):
     payload.update(native_art(art))
     arena = Path("maps/d6_rogue_reactor.bsp")
     payload[arena] = art / arena
+    for name in ("scripts/abaddon_hudlayout.res", "resource/abaddon_native_english.txt",
+                 "resource/abaddon_native_russian.txt", "materials/vgui/abaddon_rear_view.vmt"):
+        payload[Path(name)] = HERE / name
     available = {}
     for extension in ("so", "dll"):
         modules = tuple(f"{name}.{extension}" for name in ("client", "server"))
