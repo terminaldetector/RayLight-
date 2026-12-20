@@ -40,6 +40,7 @@ HEADERS = {
 
 def overlay_patch():
     patch = (HERE / "source-2013-sp.patch").read_bytes()
+    patch += (HERE / "hud-desktop.patch").read_bytes()
     for name, target in HEADERS.items():
         lines = (HERE / name).read_bytes().splitlines(keepends=True)
         header = (
@@ -148,9 +149,15 @@ def deploy(bins, destination, profile="sdk"):
     for arena in ARENA_MAPS:
         path = Path("maps") / (arena + ".bsp")
         payload[path] = art / path
-    for name in ("scripts/weapon_d6_phasegate.txt", "scripts/abaddon_hudlayout.res", "resource/abaddon_native_english.txt",
-                 "resource/abaddon_native_russian.txt", "materials/vgui/abaddon_rear_view.vmt"):
+    for name in ("scripts/weapon_d6_phasegate.txt", "scripts/abaddon_hudlayout.res", "materials/vgui/abaddon_rear_view.vmt"):
         payload[Path(name)] = HERE / name
+    # VGUI asks for the game directory name at startup. The flight panel also
+    # loads its shared abaddon_native tokens explicitly in both profiles.
+    for language in ("english", "russian"):
+        resource = Path(f"resource/abaddon_native_{language}.txt")
+        payload[resource] = HERE / resource
+        if profile == "campaign":
+            payload[Path(f"resource/abaddon_campaign_{language}.txt")] = HERE / resource
     available = {}
     for extension in ("so", "dll"):
         modules = tuple(f"{name}.{extension}" for name in ("client", "server"))
