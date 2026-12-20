@@ -146,7 +146,6 @@ def package_campaign(args, repo, revision):
     files = {f"{mod}/{path}": data for path, data in payload.items()}
     files["AbaddonLauncher.exe"] = args.launcher_exe.read_bytes()
     files["GO_LICENSE.txt"] = (Path(run(args.go, "env", "GOROOT")) / "LICENSE").read_bytes()
-    files["GO_LICENSE.txt"] = (Path(run(args.go, "env", "GOROOT")) / "LICENSE").read_bytes()
     files["Start HL2 Campaign.cmd"] = b'@echo off\r\nstart "" "%~dp0AbaddonLauncher.exe" --profile campaign\r\n'
     files["START_HERE_RU.md"] = (repo / "DRMD-6DOF/launcher/CAMPAIGN_RU.md").read_bytes()
     files["abaddon-build.json"] = (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode()

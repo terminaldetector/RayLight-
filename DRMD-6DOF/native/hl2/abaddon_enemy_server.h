@@ -37,14 +37,14 @@ struct Lane
 struct Airframe
 {
 	float modelScale, radius, height, standoff, speed, sideSpeed, liftSpeed;
-	int hull;
+	int hull, shield, armor;
 };
 
 static const Airframe aircraft[] =
 {
-	{ 1.15f, 27, 16, 510, 515, 275, 160, 95 },
-	{ 2.25f, 63, 54, 700, 280, 155, 110, 450 },
-	{ 2.45f, 76, 57, 740, 330, 125, 195, 510 },
+	{ 1.15f, 27, 16, 510, 515, 275, 160, 95, 0, 0 },
+	{ 2.25f, 63, 54, 700, 280, 155, 110, 820, 120, 99 },
+	{ 2.45f, 76, 57, 740, 330, 125, 195, 1010, 184, 148 },
 };
 
 static void TraceHull( CBaseEntity *skip, CBaseEntity *owner, const Vector &start,
@@ -97,6 +97,7 @@ public:
 	void Precache();
 	void Spawn();
 	void PostNPCInit();
+	int OnTakeDamage_Alive( const CTakeDamageInfo &info );
 	void Event_Killed( const CTakeDamageInfo &info );
 	Class_T Classify() { return CLASS_MANHACK; }
 	Disposition_t IRelationType( CBaseEntity *target )
@@ -108,6 +109,7 @@ public:
 	int ObjectCaps() { return BaseClass::ObjectCaps() & ~FCAP_ACROSS_TRANSITION; }
 private:
 	void Tactics();
+	void PulseRegulators( float now );
 	CBasePlayer *Observe();
 	void Move( const Vector &want, const Vector &facing, float dt );
 	void EvaluateEvasion( float now );
@@ -124,6 +126,9 @@ private:
 	void Warn();
 	string_t m_group;
 	EHANDLE m_target;
+	EHANDLE m_regulators[2];
+	int m_locked;
+	float m_shield, m_armor, m_nextPulse;
 	Vector m_velocity, m_seen, m_aim, m_right, m_up, m_forward, m_referenceUp, m_escape;
 	QAngle m_pose;
 	float m_lastStep, m_lastSeen, m_nextObserve, m_readyAt, m_fireAt, m_nextWave;
@@ -140,6 +145,11 @@ LINK_ENTITY_TO_CLASS( npc_abaddon_arc_elite, CAbaddonEnemy );
 BEGIN_DATADESC( CAbaddonEnemy )
 	DEFINE_KEYFIELD( m_group, FIELD_STRING, "abaddonsquad" ),
 	DEFINE_FIELD( m_target, FIELD_EHANDLE ),
+	DEFINE_ARRAY( m_regulators, FIELD_EHANDLE, 2 ),
+	DEFINE_FIELD( m_locked, FIELD_INTEGER ),
+	DEFINE_FIELD( m_shield, FIELD_FLOAT ),
+	DEFINE_FIELD( m_armor, FIELD_FLOAT ),
+	DEFINE_FIELD( m_nextPulse, FIELD_TIME ),
 	DEFINE_FIELD( m_velocity, FIELD_VECTOR ),
 	DEFINE_FIELD( m_seen, FIELD_POSITION_VECTOR ),
 	DEFINE_FIELD( m_aim, FIELD_POSITION_VECTOR ),
@@ -214,8 +224,21 @@ void CAbaddonEnemy::Spawn()
 	SetBloodColor( DONT_BLEED );
 	m_iHealth = body.hull;
 	m_iMaxHealth = body.hull;
+	m_shield = body.shield;
+	m_armor = body.armor;
+	m_locked = 0;
 	m_takedamage = DAMAGE_YES;
 	NPCInit();
+	// Only the authored arena has external power. Regulators destroyed
+	// before Arc arrives stay destroyed and story maps never require them.
+	if ( m_role == ARC && !Q_stricmp( STRING( gpGlobals->mapname ), "d6_reactor_escape" ) )
+	{
+		m_regulators[0] = gEntList.FindEntityByName( NULL, "d6_regulator_1" );
+		m_regulators[1] = gEntList.FindEntityByName( NULL, "d6_regulator_2" );
+		m_locked = -1;
+		m_takedamage = DAMAGE_NO;
+		m_nextPulse = gpGlobals->curtime;
+	}
 	const Vector hull = Vector( body.radius, body.radius, body.height ) / body.modelScale;
 	UTIL_SetSize( this, -hull, hull );
 	SetMoveType( MOVETYPE_NONE );
@@ -234,6 +257,52 @@ void CAbaddonEnemy::PostNPCInit()
 {
 	SetThink( &CAbaddonEnemy::Tactics );
 	SetNextThink( gpGlobals->curtime + TICK_INTERVAL );
+}
+
+void CAbaddonEnemy::PulseRegulators( float now )
+{
+	m_nextPulse = now + .2f;
+	int active = 0;
+	CBroadcastRecipientFilter recipients;
+	const int beam = modelinfo->GetModelIndex( abaddon_enemy::ribbon );
+	for ( int i = 0; i < ARRAYSIZE( m_regulators ); ++i )
+	{
+		CBaseEntity *node = m_regulators[i].Get();
+		if ( !node || node->IsMarkedForDeletion() || node->GetHealth() <= 0 ) continue;
+		++active;
+		const Vector a = WorldSpaceCenter(), b = node->WorldSpaceCenter();
+		te->BeamPoints( recipients, 0, &a, &b, beam, 0, 0, 0, .23f, 4, 6, 0, 1, 60, 220, 255, 190, 0 );
+	}
+	if ( active != m_locked && ( active || m_locked > 0 ) )
+		UTIL_CenterPrintAll( active == 2 ? "#Ab_ArcLocked" : active ? "#Ab_ArcOne" : "#Ab_ArcOpen" );
+	m_locked = active;
+	m_takedamage = active ? DAMAGE_NO : DAMAGE_YES;
+}
+
+int CAbaddonEnemy::OnTakeDamage_Alive( const CTakeDamageInfo &info )
+{
+	if ( m_locked ) return 0;
+	if ( ( m_shield <= 0 && m_armor <= 0 ) || info.GetDamage() <= 0 )
+		return BaseClass::OnTakeDamage_Alive( info );
+
+	// Match d6_shield.lua. A hit can break both layers and still reach the hull.
+	const float shield = MIN( info.GetDamage(), m_shield );
+	m_shield -= shield;
+	const float armor = MIN( info.GetDamage() - shield, m_armor );
+	m_armor -= armor;
+	if ( shield > 0 && m_shield <= 0 )
+	{
+		CEffectData flash;
+		flash.m_vOrigin = WorldSpaceCenter();
+		flash.m_vNormal = -m_forward;
+		flash.m_flRadius = 16;
+		DispatchEffect( "cball_bounce", flash );
+	}
+	const float damage = info.GetDamage() - shield - armor;
+	if ( damage <= 0 ) return 0;
+	CTakeDamageInfo remaining( info );
+	remaining.SetDamage( damage );
+	return BaseClass::OnTakeDamage_Alive( remaining );
 }
 
 void CAbaddonEnemy::Event_Killed( const CTakeDamageInfo &info )
@@ -579,6 +648,7 @@ void CAbaddonEnemy::Commit( CBasePlayer *target, const Vector &aim, float now )
 	{
 		m_overheat = true;
 		m_cycle = 0;
+		UTIL_CenterPrintAll( "#Ab_ArcOverheat" );
 	}
 	m_cycle++;
 	m_side = ( m_cycle + entindex() ) % 2 ? 1 : -1;
@@ -688,6 +758,8 @@ void CAbaddonEnemy::Tactics()
 	SetNextThink( now + TICK_INTERVAL );
 	if ( !IsAlive() )
 		return;
+	if ( m_locked && now >= m_nextPulse )
+		PulseRegulators( now );
 
 	CBasePlayer *target = ToBasePlayer( m_target );
 	const Airframe &body = aircraft[m_role];

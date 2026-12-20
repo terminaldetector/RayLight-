@@ -80,6 +80,7 @@ def patch_sdk(sdk, check_only):
 
 # Compiled Source models used by the native factories and cockpit. Derive their
 # material slots from the studio header so a paint/skin change follows the model.
+ARENA_MAPS = ("d6_rogue_reactor", "d6_reactor_escape")
 NATIVE_MODELS = (
     "shot_kinetic", "shot_arcpulse", "mine_plasma", "mine_gravity", "supply",
     "mount_pulse", "mount_arc", "mount_joint", "mine_hatch",
@@ -91,7 +92,13 @@ NATIVE_MODELS = (
 def native_art(art):
     payload = {}
     materials = set()
-    for model in NATIVE_MODELS:
+    models = set(NATIVE_MODELS)
+    # Include map-only props (regulator cages, reactor) as well as C++ entities.
+    for arena in ARENA_MAPS:
+        bsp = (art / "maps" / (arena + ".bsp")).read_bytes()
+        models.update(name.decode("ascii").lower()
+                      for name in re.findall(rb"models/drmd/([a-z0-9_]+)\.mdl", bsp, re.I))
+    for model in sorted(models):
         base = Path("models/drmd") / model
         mdl = (art / base.with_suffix(".mdl")).read_bytes()
         if mdl[:4] != b"IDST" or struct.unpack_from("<I", mdl, 4)[0] != 48:
@@ -138,7 +145,7 @@ def deploy(bins, destination, profile="sdk"):
     }
     art = HERE.parents[1] / "descent_scanner"
     payload.update(native_art(art))
-    for arena in ("d6_rogue_reactor", "d6_reactor_escape"):
+    for arena in ARENA_MAPS:
         path = Path("maps") / (arena + ".bsp")
         payload[path] = art / path
     for name in ("scripts/weapon_d6_phasegate.txt", "scripts/abaddon_hudlayout.res", "resource/abaddon_native_english.txt",
