@@ -18,6 +18,7 @@ permissions:
 
 jobs:
   windows:
+    if: github.ref != 'refs/heads/release/hl2-handoff-f67fae0'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -42,3 +43,33 @@ jobs:
         with:
           name: AbaddonLauncher-Windows-x64
           path: '${{ runner.temp }}/AbaddonLauncher.exe'
+
+  attach-handoff:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/release/hl2-handoff-f67fae0' && github.repository == 'terminaldetector/RayLight-'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - name: Assemble the matching local session archive
+        working-directory: handoff
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          tag=abaddon-hl2-campaign-f67fae0
+          name=Abaddon-Local-Handoff-f67fae0.zip
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$tag" | jq -e '.id==490196904 and .target_commitish=="f67fae0e18ac0ec0d2078fcfee2112dada9c4a90" and .prerelease and (.draft|not) and all(.assets[]; .name!="Abaddon-Local-Handoff-f67fae0.zip")'
+          gh release download "$tag" -R "$GITHUB_REPOSITORY" -p Half-Life-Abaddon-HL2-Campaign-Windows.zip
+          echo 'd0cc06eb12096a2171ead6b1f22cc1ce5debfa9639dbb992eea54221ad935d02  Half-Life-Abaddon-HL2-Campaign-Windows.zip' | sha256sum -c
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o Abaddon-Local.exe source/local_windows.go
+          /usr/bin/python3 pack.py
+          echo "b2f1238ec50d76c7dbeb3ed19d7f6b0ca72195e9727fa3eb50d5432fb0853b51  $name" | sha256sum -c
+          gh release upload "$tag" "$name" -R "$GITHUB_REPOSITORY"
