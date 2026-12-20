@@ -26,11 +26,11 @@ inline int RefitPlasmaMount(int current, int requested, bool installPlasma)
     return installPlasma ? requested : (current == requested ? -1 : current);
 }
 
-// Forward, right and up, from d6_arsenal.lua. Mine placement is separate.
+// Forward, right and up, from d6_arsenal.lua with a centered lower Strider mount. Mine placement is separate.
 inline Vec3 MountOffset(int mount)
 {
     const Vec3 offsets[MountCount] = {
-        Vec3(5, -24, -3), Vec3(5, 24, -3), Vec3(-7, -13, 26), Vec3(4, 15, -20)
+        Vec3(5, -24, -3), Vec3(5, 24, -3), Vec3(-7, -13, 26), Vec3(4, 0, -20)
     };
     return offsets[mount];
 }

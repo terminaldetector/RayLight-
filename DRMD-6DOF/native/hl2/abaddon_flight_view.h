@@ -22,7 +22,7 @@ static ConVar abaddon_cockpit_spread( "abaddon_cockpit_spread", "0.90", FCVAR_AR
 	"Side mount offset as a fraction of half the view width", true, 0.60f, true, 1.15f );
 static ConVar abaddon_cockpit_top( "abaddon_cockpit_top", "0.93", FCVAR_ARCHIVE,
 	"Upper mount offset as a fraction of half the view height", true, 0.60f, true, 1.15f );
-static ConVar abaddon_chase( "abaddon_chase", "0", FCVAR_ARCHIVE, "Follow the scanner in flight" );
+static ConVar abaddon_chase( "abaddon_chase", "1", FCVAR_ARCHIVE, "Follow the scanner in flight" );
 static int s_rearFrame = -1;
 static int s_chaseFrame = -1;
 static Vector s_pilotEye;

@@ -31,7 +31,7 @@ int main()
     const Vec3 center(100, 200, 300);
 
     const Vec3 mountPoints[MountCount] = {
-        Vec3(105, 224, 297), Vec3(105, 176, 297), Vec3(93, 213, 326), Vec3(104, 185, 280)
+        Vec3(105, 224, 297), Vec3(105, 176, 297), Vec3(93, 213, 326), Vec3(104, 200, 280)
     };
     for (int mount = 0; mount < MountCount; ++mount)
         Check(Near(GetMountGeometry(center, level, mount, 0).mount, mountPoints[mount]),

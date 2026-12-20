@@ -49,22 +49,42 @@ inline Vec3 FlightWish(const FlightBasis& basis, float forward, float side, floa
     return LimitLength(basis.forward * forward + basis.right * side + basis.up * lift, 1.0f);
 }
 
-const float FlightCruiseSpeed = 2200.0f;
-const float FlightDashSpeed = 3200.0f;
 const float FlightDashCooldown = 1.20f;
 
-inline Vec3 FlightDash(const FlightBasis& basis, const Vec3& wish)
+struct FlightTuning
+{
+    float cruise, dash, acceleration, coastDrag, slide, lift;
+};
+
+// Source units. The slower preset leaves room for braking on campaign maps.
+// Open arenas retain the original GMod cap and directional thrust ratios.
+inline FlightTuning TuneFlight(bool fast, bool stabilize, float limit = 0)
+{
+    FlightTuning t = fast ? FlightTuning{2200, 3200, 4200, 2.0f, .72f, .65f}
+                         : FlightTuning{960, 1720, 3600, 4.0f, 1, 1};
+    if (limit > 0) t.cruise = limit;
+    if (t.dash < t.cruise) t.dash = t.cruise;
+    if (!stabilize) t.coastDrag = .52f;
+    return t;
+}
+
+inline Vec3 PilotThrust(const FlightBasis& basis, float forward, float side, float lift, const FlightTuning &t)
+{
+    const Vec3 input = LimitLength(Vec3(forward, side, lift), 1.0f);
+    return FlightWish(basis, input.x, input.y * t.slide, input.z * t.lift);
+}
+
+inline Vec3 FlightDash(const FlightBasis& basis, const Vec3& wish, const FlightTuning &t)
 {
     const float magnitudeSquared = wish.LengthSquared();
     const Vec3 direction = magnitudeSquared > 0.000001f
         ? wish * (1.0f / std::sqrt(magnitudeSquared)) : basis.forward;
-    return direction * FlightDashSpeed;
+    return direction * t.dash;
 }
 
-inline Vec3 StepFlight(const Vec3& velocity, const Vec3& wish, float seconds, bool braking = false)
+inline Vec3 StepFlight(const Vec3& velocity, const Vec3& wish, float seconds,
+                       const FlightTuning &t, bool braking = false)
 {
-    const float acceleration = 4200.0f;
-    const float coastDrag = 0.52f;
     const float brakeDrag = 9.0f;
 
     if (seconds <= 0.0f)
@@ -74,16 +94,19 @@ inline Vec3 StepFlight(const Vec3& velocity, const Vec3& wish, float seconds, bo
 
     // Both drags preserve direction, so a brake damps forward, strafe and lift
     // equally at any attitude. A brake wins over acceleration until released.
-    const Vec3 boundedVelocity = LimitLength(velocity, FlightDashSpeed);
+    const Vec3 boundedVelocity = LimitLength(velocity, t.dash);
     if (braking)
         return boundedVelocity * std::exp(-brakeDrag * seconds);
     if (wish.LengthSquared() < 0.000001f)
-        return boundedVelocity * std::exp(-coastDrag * seconds);
+    {
+        const Vec3 drift = boundedVelocity * std::exp(-t.coastDrag * seconds);
+        return drift.LengthSquared() < 1.f ? Vec3() : drift;
+    }
 
     // Velocity normally cannot exceed cruise speed. A dash may exceed it,
     // and ordinary thrust can only steer that velocity back toward cruise.
-    const Vec3 target = LimitLength(wish, 1.0f) * FlightCruiseSpeed;
-    return boundedVelocity + LimitLength(target - boundedVelocity, acceleration * seconds);
+    const Vec3 target = LimitLength(wish, 1.0f) * t.cruise;
+    return boundedVelocity + LimitLength(target - boundedVelocity, t.acceleration * seconds);
 }
 }  // namespace abaddon
 

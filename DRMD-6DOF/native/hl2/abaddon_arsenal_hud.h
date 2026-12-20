@@ -94,8 +94,10 @@ protected:
 		if ( !pilot || m_font == vgui::INVALID_FONT )
 			return;
 		vgui::surface()->DrawSetTextFont( m_font );
-		PaintReadings( pilot );
-		PaintHorizon( pilot->EyeAngles() );
+		QAngle aim = pilot->EyeAngles();
+		abaddon::ApplyPilotView( aim );
+		PaintReadings( pilot, aim );
+		PaintHorizon( aim );
 		if ( abaddon::HasRearView() )
 			PaintRearView();
 	}
@@ -133,7 +135,7 @@ private:
 		surface->DrawPrintText( text, V_wcslen( text ) );
 	}
 
-	void PaintReadings( const C_BaseHLPlayer *pilot )
+	void PaintReadings( const C_BaseHLPlayer *pilot, const QAngle &aim )
 	{
 		const Color text( 213, 225, 229, 255 );
 		const Color subdued( 152, 173, 180, 255 );
@@ -218,6 +220,20 @@ private:
 		surface->DrawSetColor( energyColor );
 		const int fill = static_cast<int>( ( width - 2 * pad ) * charge / 100.0f );
 		surface->DrawFilledRect( x + pad, barY, x + pad + fill, barY + Scale( 2 ) );
+
+		static ConVarRef debug( "abaddon_debug", true );
+		static ConVarRef profile( "abaddon_flight_profile", true );
+		if ( debug.GetBool() )
+		{
+			wchar_t state[80];
+			V_snwprintf( state, ARRAYSIZE( state ), L"%ls %+.0f\x00b0   |   %ls   |   F4",
+				Label( "Abaddon_HudBank", L"BANK" ), AngleNormalize( aim[ROLL] ),
+				profile.GetBool() ? L"Terminal Velocity" : L"Descent" );
+			const int left = GetWide() - margin - TextWidth( state ) - 2 * pad;
+			surface->DrawSetColor( 10, 20, 25, 204 );
+			surface->DrawFilledRect( left, bottom, GetWide() - margin, bottom + line + pad );
+			DrawText( left + pad, bottom, state, plasma );
+		}
 	}
 
 	void PaintHorizon( const QAngle &aim )

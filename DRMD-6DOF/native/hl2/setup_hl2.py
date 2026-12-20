@@ -26,6 +26,8 @@ HEADERS = {
     "abaddon_machine_server.h": "src/game/server/hl2/abaddon_machine_server.h",
     "abaddon_reactor_pattern.h": "src/game/server/hl2/abaddon_reactor_pattern.h",
     "abaddon_reactor_server.h": "src/game/server/hl2/abaddon_reactor_server.h",
+    "abaddon_pilot.h": "src/game/client/hl2/abaddon_pilot.h",
+    "abaddon_debug_menu.h": "src/game/client/hl2/abaddon_debug_menu.h",
     "abaddon_flight_input.h": "src/game/client/hl2/abaddon_flight_input.h",
     "abaddon_flight_math.h": "src/game/shared/hl2/abaddon_flight_math.h",
     "abaddon_mounts.h": "src/game/shared/hl2/abaddon_mounts.h",
