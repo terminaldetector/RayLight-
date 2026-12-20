@@ -31,7 +31,7 @@ int main()
     const Vec3 center(100, 200, 300);
 
     const Vec3 mountPoints[MountCount] = {
-        Vec3(105, 224, 297), Vec3(105, 176, 297), Vec3(93, 213, 326), Vec3(104, 185, 280)
+        Vec3(105, 224, 297), Vec3(105, 176, 297), Vec3(93, 213, 326), Vec3(104, 200, 280)
     };
     for (int mount = 0; mount < MountCount; ++mount)
         Check(Near(GetMountGeometry(center, level, mount, 0).mount, mountPoints[mount]),
@@ -44,6 +44,17 @@ int main()
           "roll rotates receiver and socket about the flight axis");
     Check(Near(GetMountGeometry(center, rolled, 2, 1).muzzle, Vec3(108.55f, 174, 310.25f)),
           "top mount and its second socket follow the full basis");
+
+    const MountGeometry lower = GetMountGeometry(center, rolled, LowerMount, 0, true, true);
+    const MountGeometry gate = GetMountGeometry(center, rolled, GateEmitter, 0, true, true);
+    const MountGeometry solo = GetMountGeometry(center, rolled, LowerMount, 0, true);
+    Check(Near((gate.mount + lower.mount) * 0.5f, solo.mount) &&
+          Near(gate.muzzle - lower.muzzle, rolled.right * (-2 * PairedHalfSpan)),
+          "phase gun and Abaddon stay centered together and roll with the pilot");
+    Check(Near(GetMountGeometry(center, level, LowerMount, 1, false, true).muzzle,
+               Vec3(119.55f, 188.75f, 280)) &&
+          Near(GetMountGeometry(center, level, 2, 0, false, true).mount, mountPoints[2]),
+          "paired lower bolt follows the right gun without moving the top mount");
 
     MountCycle mounts[MountCount];
     Check(mounts[0].BeginAttempt(1.0f) && mounts[1].BeginAttempt(1.0f) &&

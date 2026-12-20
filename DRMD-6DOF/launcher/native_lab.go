@@ -23,9 +23,49 @@ type mapChoice struct {
 	label string
 }
 
+// Keep existing map indices stable in saved launcher profiles.
+var chapterStarts = []mapChoice{
+	{campaignFirstMap, "Кампания — Прибытие"},
+	{"d1_trainstation_05", "Кампания HL2 — Великий день"},
+	{"d1_canals_01", "Кампания HL2 — Через каналы"},
+	{"d1_canals_06", "Кампания HL2 — Водная преграда"},
+	{"d1_eli_01", "Кампания HL2 — Восточная Чёрная Меза"},
+	{"d1_town_01", "Кампания HL2 — Рейвенхольм"},
+	{"d2_coast_01", "Кампания HL2 — Шоссе 17"},
+	{"d2_coast_09", "Кампания HL2 — Песчаные ловушки"},
+	{"d2_prison_01", "Кампания HL2 — Нова Проспект"},
+	{"d2_prison_06", "Кампания HL2 — Запутанность"},
+	{"d3_c17_01", "Кампания HL2 — Нарушитель номер один"},
+	{"d3_c17_09", "Кампания HL2 — За Фрименом!"},
+	{"d3_citadel_01", "Кампания HL2 — Наши благодетели"},
+	{"d3_breen_01", "Кампания HL2 — Тёмная энергия"},
+}
+
+func isCampaignStart(name string) bool {
+	for _, chapter := range chapterStarts {
+		if chapter.name == name {
+			return true
+		}
+	}
+	return false
+}
+
 func targetMaps(target Target) []mapChoice {
+	if target == TargetHL2Campaign {
+		starts := []mapChoice{
+			chapterStarts[0],
+			{"", "Меню кампании / сохранения"},
+			{"d6_rogue_reactor", "Дополнительная миссия — Реактор"},
+			{"d6_reactor_escape", "Боевая арена — Рой, Enforcer и Arc"},
+		}
+		starts = append(starts, chapterStarts[1:]...)
+		for _, episode := range episodeStarts {
+			starts = append(starts, episode.mapChoice)
+		}
+		return starts
+	}
 	if target == TargetHL2Native {
-		return []mapChoice{{"", "Меню Flight Lab"}, {nativeLabMap, "Полигон — Native Flight Lab"}}
+		return append([]mapChoice{{"", "Меню игры"}, {nativeLabMap, "Полигон — Native Flight Lab"}}, chapterStarts...)
 	}
 	maps := []mapChoice{
 		{"", "Меню игры"},
@@ -39,6 +79,7 @@ func targetMaps(target Target) []mapChoice {
 			mapChoice{hopperMap, "Hopper V1 — gm_flatgrass (Sandbox)"},
 			mapChoice{spiderMap, "Паук-турель — gm_construct"},
 		)
+		maps = append(maps, chapterStarts...)
 	}
 	return maps
 }
@@ -103,6 +144,40 @@ func containsModuleMarker(reader io.Reader, literal []byte) bool {
 		offset = min(end, len(literal)-1)
 		copy(buffer, buffer[end-offset:end])
 	}
+}
+
+// Source SDK 2013 splits -insert_search_path on commas. Put our mod
+// first so retail content cannot override the Abaddon scripts.
+func campaignSearchPath(inst Installation, mod, name string) (string, error) {
+	if inst.Target == TargetGMod {
+		if err := regularFile(filepath.Join(mod, "lua", "autorun", "d6_hl2_campaign.lua")); err != nil {
+			return "", errors.New("Обновите аддон Abaddon для кампании Half-Life 2.")
+		}
+		// Garry's Mod mounts Steam content itself, including other libraries.
+		return "", nil
+	}
+	if !nativeSourceModule(filepath.Join(mod, "bin", "server.dll"), "d6_campaign_enabled") {
+		return "", errors.New("Обновите мод abaddon_native до версии с кампанией Half-Life 2.")
+	}
+
+	for _, dir := range []string{mod, inst.GameDir} {
+		if regularFile(filepath.Join(dir, "maps", name+".bsp")) == nil {
+			return "", nil
+		}
+	}
+	if inst.Target == TargetHL2Campaign {
+		return "", fmt.Errorf("Карта %s отсутствует в %s. Проверьте путь к игре и файлы Half-Life 2.", name, inst.GameDir)
+	}
+	for _, game := range DiscoverInstallations([]string{inst.SteamRoot}) {
+		if game.Target != TargetHL2 || regularFile(filepath.Join(game.GameDir, "maps", name+".bsp")) != nil {
+			continue
+		}
+		if strings.Contains(mod+game.GameDir, ",") {
+			return "", errors.New("Для подключения карт Half-Life 2 движку нужны пути без запятых.")
+		}
+		return mod + "," + game.GameDir, nil
+	}
+	return "", fmt.Errorf("Карта %s отсутствует. Установите Half-Life 2 в Steam и проверьте файлы игры.", name)
 }
 
 func validateNativeLaunch(inst Installation) (string, error) {

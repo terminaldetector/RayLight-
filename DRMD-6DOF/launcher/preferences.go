@@ -14,6 +14,8 @@ type preferences struct {
 	Target        Target                       `json:"target"`
 	GModPath      string                       `json:"gmod_path"`
 	HL2Path       string                       `json:"hl2_path"`
+	CampaignPath  string                       `json:"campaign_path,omitempty"`
+	CampaignMod   string                       `json:"campaign_mod,omitempty"`
 	SDKPath       string                       `json:"sdk_path,omitempty"`
 	NativeModPath string                       `json:"native_mod_path,omitempty"`
 	Profiles      map[Target]targetPreferences `json:"profiles"`
@@ -24,9 +26,10 @@ func defaultPreferences() preferences {
 	return preferences{
 		Target: TargetGMod,
 		Profiles: map[Target]targetPreferences{
-			TargetGMod:      {MapIndex: 3, Windowed: true},
-			TargetHL2:       {MapIndex: 1, Windowed: true},
-			TargetHL2Native: {MapIndex: 1, Windowed: true},
+			TargetGMod:        {MapIndex: 3, Windowed: true},
+			TargetHL2:         {MapIndex: 1, Windowed: true},
+			TargetHL2Native:   {MapIndex: 1, Windowed: true},
+			TargetHL2Campaign: {Windowed: true, Console: true},
 		},
 		targetPreferences: targetPreferences{MapIndex: 3, Windowed: true},
 	}

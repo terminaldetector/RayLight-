@@ -1,0 +1,51 @@
+diff --git a/src/tier1/KeyValues.cpp b/src/tier1/KeyValues.cpp
+--- a/src/tier1/KeyValues.cpp
++++ b/src/tier1/KeyValues.cpp
+@@ -2065,4 +2065,8 @@
+ 		bNot = true;
+ 
++	// The native SP profiles use the desktop HUD, including [!$DECK] panels.
++	if ( Q_stristr( str, "$DECK" ) )
++		return bNot;
++
+ 	if ( Q_stristr( str, "$X360" ) )
+ 		return IsX360() ^ bNot;
+diff --git a/src/vgui2/vgui_controls/AnimationController.cpp b/src/vgui2/vgui_controls/AnimationController.cpp
+--- a/src/vgui2/vgui_controls/AnimationController.cpp
++++ b/src/vgui2/vgui_controls/AnimationController.cpp
+@@ -329,5 +329,5 @@
+ 		// get the open brace or a conditional
+ 		pMem = ParseFile(pMem, token, NULL);
+-		if ( Q_stristr( token, "[$" ) )
++		if ( Q_stristr( token, "[$" ) || Q_stristr( token, "[!$" ) )
+ 		{
+ 			bAccepted = EvaluateConditional( token );
+@@ -594,5 +594,5 @@
+ 			// Look ahead one token for a conditional
+ 			char *peek = ParseFile(pMem, token, NULL);
+-			if ( Q_stristr( token, "[$" ) )
++			if ( Q_stristr( token, "[$" ) || Q_stristr( token, "[!$" ) )
+ 			{
+ 				if ( !EvaluateConditional( token ) )
+diff --git a/src/game/client/client_hl2.vpc b/src/game/client/client_hl2.vpc
+--- a/src/game/client/client_hl2.vpc
++++ b/src/game/client/client_hl2.vpc
+@@ -25,4 +25,7 @@
+ 	$Folder	"Source Files"
+ 	{
++		// Linux game builds link prebuilt archives. Prefer our desktop HUD parsers.
++		$File	"$SRCDIR\tier1\KeyValues.cpp" [$LINUX]
++		$File	"$SRCDIR\vgui2\vgui_controls\AnimationController.cpp" [$LINUX]
+ 		$File	"hud_chat.cpp"
+ 		$File	"c_team_objectiveresource.cpp"
+diff --git a/src/game/client/client_episodic.vpc b/src/game/client/client_episodic.vpc
+--- a/src/game/client/client_episodic.vpc
++++ b/src/game/client/client_episodic.vpc
+@@ -24,4 +24,7 @@
+ 	$Folder	"Source Files"
+ 	{
++		// Linux game builds link prebuilt archives. Prefer our desktop HUD parsers.
++		$File	"$SRCDIR\tier1\KeyValues.cpp" [$LINUX]
++		$File	"$SRCDIR\vgui2\vgui_controls\AnimationController.cpp" [$LINUX]
+ 		$File	"hud_chat.cpp"
+ 		$File	"c_team_objectiveresource.cpp"

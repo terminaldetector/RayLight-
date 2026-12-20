@@ -1,15 +1,13 @@
-name: Abaddon native Win32 SDK experiment
+name: Abaddon HL2 native Win32
 
 on:
   pull_request:
     paths:
       - 'DRMD-6DOF/native/hl2/**'
-      - 'DRMD-6DOF/descent_scanner/models/drmd/shot_kinetic.*'
-      - 'DRMD-6DOF/descent_scanner/models/drmd/shot_arcpulse.*'
-      - 'DRMD-6DOF/descent_scanner/models/drmd/mine_plasma.*'
-      - 'DRMD-6DOF/descent_scanner/models/drmd/mine_gravity.*'
-      - 'DRMD-6DOF/descent_scanner/models/drmd/supply.*'
+      - 'DRMD-6DOF/descent_scanner/models/drmd/**'
       - 'DRMD-6DOF/descent_scanner/materials/**'
+      - 'DRMD-6DOF/descent_scanner/maps/d6_reactor_escape.bsp'
+      - 'DRMD-6DOF/descent_scanner/maps/d6_rogue_reactor.bsp'
       - '.github/workflows/abaddon-native-win32.yml'
   workflow_dispatch:
 
@@ -24,7 +22,8 @@ jobs:
       - name: Exercise flight, mounts, mines and recovery
         working-directory: DRMD-6DOF/native/hl2/tests
         run: |
-          for suite in flight_math mounts mine_bay recovery; do
+          for source in *_test.cpp; do
+            suite="${source%_test.cpp}"
             g++ -std=c++11 -Wall -Wextra -Werror -fsanitize=undefined -fno-sanitize-recover=all "${suite}_test.cpp" -o "$RUNNER_TEMP/$suite"
             "$RUNNER_TEMP/$suite"
           done
@@ -70,7 +69,7 @@ jobs:
           $xpObject = [regex]'(?ms)^\t\t\$File[ \t]+"\$SRCDIR\\public\\tier0\\pointeroverride\.asm" \[\$WIN32\]\s*\{.*?^\t\t\}[ \t]*\r?$'
           if ($xpObject.Matches($dllProject).Count -ne 1) { throw 'Unexpected XP pointer shim definition.' }
           [IO.File]::WriteAllText($vpc, $xpObject.Replace($dllProject, ''))
-          & .\devtools\bin\vpc.exe /win32 /hl2 /2013 +game /mksln abaddon.sln
+          & .\devtools\bin\vpc.exe /win32 /episodic /2013 +game /mksln abaddon.sln
           if ($LASTEXITCODE -ne 0 -or -not (Test-Path abaddon.sln)) {
             throw 'Valve VPC did not generate the HL2 solution.'
           }
@@ -131,7 +130,7 @@ jobs:
             '/p:PlatformToolset=v143', '/p:WindowsTargetPlatformVersion=10.0')
           $libraries = @('tier1/tier1.vcxproj', 'mathlib/mathlib.vcxproj',
             'raytrace/raytrace.vcxproj', 'vgui2/vgui_controls/vgui_controls.vcxproj')
-          $modules = @('game/client/client_hl2.vcxproj', 'game/server/server_hl2.vcxproj')
+          $modules = @('game/client/client_episodic.vcxproj', 'game/server/server_episodic.vcxproj')
           $bin = Join-Path $env:RUNNER_TEMP 'abaddon-native-win32-bin'
           New-Item -ItemType Directory -Path $bin | Out-Null
           # An older VPC solution can return success with no projects selected.
@@ -183,9 +182,24 @@ jobs:
               throw "${name} does not contain the native arsenal event."
             }
             $data = [Text.Encoding]::ASCII.GetString($image)
-            if (-not $data.Contains('m_nAbaddonMines')) { throw "${name} lacks the mine bay network property." }
+            foreach ($marker in 'm_nAbaddonMines', 'm_flAbaddonDashReady', 'AbaddonBreakup', 'abaddon_flight_profile', 'abaddon_stabilize', 'd6_campaign_pair') {
+              if (-not $data.Contains($marker)) { throw "Missing $marker in $name." }
+            }
+            if ($name -eq 'client.dll') {
+              foreach ($marker in 'abaddon_chase', 'abaddon_debug_menu', 'ep1_citadel_00', 'ep2_outland_01', 'abaddon_level', 'models/gibs/strider_weapon.mdl', '$DECK', '[!$') {
+                if (-not $data.Contains($marker)) { throw "Missing $marker in client.dll." }
+              }
+            }
             if ($name -eq 'server.dll') {
-              foreach ($factory in 'abaddon_flight_mine', 'abaddon_mine_supply', 'abaddon_energy_cloud', 'abaddon_charge_station') {
+              if (-not $data.Contains('d6_skip_scene')) { throw 'Missing d6_skip_scene in server.dll.' }
+              $factories = @(
+                'npc_hunter', 'npc_advisor', 'abaddon_flight_bolt', 'abaddon_flight_mine', 'abaddon_mine_supply', 'abaddon_energy_cloud',
+                'abaddon_charge_station', 'weapon_d6_phasegate', 'npc_abaddon_drone', 'abaddon_drone_director',
+                'abaddon_support', 'npc_abaddon_interceptor', 'npc_abaddon_enforcer', 'npc_abaddon_arc_elite',
+                'abaddon_hopper', 'abaddon_spider_compact', 'abaddon_spider_heavy', 'abaddon_reactor_core',
+                'abaddon_reactor_coolant'
+              )
+              foreach ($factory in $factories) {
                 if (-not $data.Contains($factory)) { throw "Missing $factory in server.dll." }
               }
             }
@@ -201,9 +215,19 @@ jobs:
             source_sdk_revision = $env:ABADDON_SDK_REVISION
             platform = 'windows-i386'
             toolset = 'v143'
-            checks = @('PE32 DLL', 'i386', 'CreateInterface export', 'AbaddonMountShot')
+            checks = @('PE32 DLL', 'i386', 'CreateInterface export', 'AbaddonMountShot', 'AbaddonBreakup', '19 factory names', 'HL2 Episodic', 'd6_campaign_pair')
             live_client = 'not-run'
           } | ConvertTo-Json | Set-Content -Path (Join-Path $artifact 'BUILD_INFO.json') -Encoding utf8
+          $campaign = Join-Path $env:RUNNER_TEMP 'abaddon-hl2-campaign-win32'
+          python DRMD-6DOF/native/hl2/setup_hl2.py deploy $bin (Join-Path $campaign 'abaddon_campaign') --profile campaign
+          if ($LASTEXITCODE -ne 0) { throw 'Failed to stage the retail campaign mod.' }
+          Copy-Item (Join-Path $artifact 'BUILD_INFO.json') (Join-Path $campaign 'BUILD_INFO.json')
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Abaddon-HL2-Campaign-Win32
+          path: ${{ runner.temp }}/abaddon-hl2-campaign-win32
+          if-no-files-found: error
+          retention-days: 14
       - uses: actions/upload-artifact@v4
         with:
           name: Abaddon-Native-Win32

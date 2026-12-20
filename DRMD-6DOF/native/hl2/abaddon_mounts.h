@@ -5,7 +5,8 @@
 
 namespace abaddon
 {
-enum { MountCount = 4, MountSocketCount = 2 };
+enum { MountCount = 4, MountSocketCount = 2, LowerMount = 3, GateEmitter = MountCount };
+const float PairedHalfSpan = 8.5f;
 
 const float MountFireInterval = 0.06f;
 const float MountDamage = 12.0f;
@@ -26,12 +27,16 @@ inline int RefitPlasmaMount(int current, int requested, bool installPlasma)
     return installPlasma ? requested : (current == requested ? -1 : current);
 }
 
-// Forward, right and up, from d6_arsenal.lua. Mine placement is separate.
-inline Vec3 MountOffset(int mount)
+// Forward, right and up, from d6_arsenal.lua with a centered lower Strider mount. Mine placement is separate.
+inline Vec3 MountOffset(int mount, bool paired = false)
 {
     const Vec3 offsets[MountCount] = {
-        Vec3(5, -24, -3), Vec3(5, 24, -3), Vec3(-7, -13, 26), Vec3(4, 15, -20)
+        Vec3(5, -24, -3), Vec3(5, 24, -3), Vec3(-7, -13, 26), Vec3(4, 0, -20)
     };
+    if (mount == GateEmitter)
+        return offsets[LowerMount] - Vec3(0, PairedHalfSpan, 0);
+    if (paired && mount == LowerMount)
+        return offsets[LowerMount] + Vec3(0, PairedHalfSpan, 0);
     return offsets[mount];
 }
 
@@ -47,11 +52,11 @@ struct MountGeometry
 };
 
 inline MountGeometry GetMountGeometry(const Vec3& center, const FlightBasis& basis, int mount, int socket,
-                                      bool plasma = false)
+                                      bool plasma = false, bool paired = false)
 {
     // Model +Y points left, so the first emitter is on the left of its own receiver.
     const Vec3 emitter(15.55f, plasma ? 0.0f : (socket == 0 ? -2.75f : 2.75f), 0.0f);
-    const Vec3 receiver = center + TransformOffset(basis, MountOffset(mount));
+    const Vec3 receiver = center + TransformOffset(basis, MountOffset(mount, paired));
     const MountGeometry result = {receiver, receiver + TransformOffset(basis, emitter)};
     return result;
 }

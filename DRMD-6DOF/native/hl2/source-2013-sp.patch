@@ -1,23 +1,35 @@
 diff --git a/src/game/client/hl2/c_basehlplayer.cpp b/src/game/client/hl2/c_basehlplayer.cpp
-index fbc40eb..ae840f7 100644
+index fbc40eb..8fe7715 100644
 --- a/src/game/client/hl2/c_basehlplayer.cpp
 +++ b/src/game/client/hl2/c_basehlplayer.cpp
-@@ -11,6 +11,10 @@
+@@ -5,12 +5,21 @@
+ // $NoKeywords: $
+ //=============================================================================//
+ #include "cbase.h"
++#include "ivrenderview.h"
++#include "viewrender.h"
+ #include "c_basehlplayer.h"
+ #include "playerandobjectenumerator.h"
+ #include "engine/ivdebugoverlay.h"
  #include "c_ai_basenpc.h"
  #include "in_buttons.h"
  #include "collisionutils.h"
 +#include "c_te_effect_dispatch.h"
 +#include "effect_dispatch_data.h"
 +#include "hl2/abaddon_mounts.h"
++#include "abaddon_flight_input.h"
 +#include "abaddon_arsenal_hud.h"
++#include "abaddon_debug_menu.h"
++#include "abaddon_breakup.h"
  
  // memdbgon must be the last include file in a .cpp file!!!
  #include "tier0/memdbgon.h"
-@@ -31,6 +35,12 @@ ConVar cl_npc_speedmod_outtime( "cl_npc_speedmod_outtime", "1.5", FCVAR_CLIENTDL
+@@ -31,13 +40,35 @@ ConVar cl_npc_speedmod_outtime( "cl_npc_speedmod_outtime", "1.5", FCVAR_CLIENTDL
  IMPLEMENT_CLIENTCLASS_DT(C_BaseHLPlayer, DT_HL2_Player, CHL2_Player)
  	RecvPropDataTable( RECVINFO_DT(m_HL2Local),0, &REFERENCE_RECV_TABLE(DT_HL2Local) ),
  	RecvPropBool( RECVINFO( m_fIsSprinting ) ),
 +	RecvPropBool( RECVINFO( m_bAbaddonFlight ) ),
++	RecvPropFloat( RECVINFO( m_flAbaddonDashReady ) ),
 +	RecvPropInt( RECVINFO( m_nAbaddonPlasmaMount ) ),
 +	RecvPropFloat( RECVINFO( m_flAbaddonEnergy ) ),
 +	RecvPropInt( RECVINFO( m_nAbaddonPlasmaRounds ) ),
@@ -26,10 +38,13 @@ index fbc40eb..ae840f7 100644
  END_RECV_TABLE()
  
  BEGIN_PREDICTION_DATA( C_BaseHLPlayer )
-@@ -38,6 +48,17 @@ BEGIN_PREDICTION_DATA( C_BaseHLPlayer )
+ 	DEFINE_PRED_TYPEDESCRIPTION( m_HL2Local, C_HL2PlayerLocalData ),
  	DEFINE_PRED_FIELD( m_fIsSprinting, FIELD_BOOLEAN, FTYPEDESC_INSENDTABLE ),
++	DEFINE_PRED_FIELD( m_flAbaddonDashReady, FIELD_FLOAT, FTYPEDESC_INSENDTABLE ),
  END_PREDICTION_DATA()
  
++namespace abaddon { void MountViewFired( int mount ); }
++
 +static void AbaddonMountShotCallback( const CEffectData &shot )
 +{
 +	CEffectData flash;
@@ -37,6 +52,7 @@ index fbc40eb..ae840f7 100644
 +	VectorAngles( shot.m_vNormal, flash.m_vAngles );
 +	flash.m_fFlags = ( shot.m_fFlags & abaddon::PlasmaShotFlag ) ? MUZZLEFLASH_AR2 : MUZZLEFLASH_SMG1;
 +	DispatchEffect( "MuzzleFlash", flash );
++	abaddon::MountViewFired( ( shot.m_fFlags & 15 ) - 1 );
 +}
 +
 +DECLARE_CLIENT_EFFECT( "AbaddonMountShot", AbaddonMountShotCallback );
@@ -44,11 +60,12 @@ index fbc40eb..ae840f7 100644
  //-----------------------------------------------------------------------------
  // Purpose: Drops player's primary weapon
  //-----------------------------------------------------------------------------
-@@ -58,6 +79,12 @@ static ConCommand dropprimary("dropprimary", CC_DropPrimary, "dropprimary: Drops
+@@ -58,6 +89,13 @@ static ConCommand dropprimary("dropprimary", CC_DropPrimary, "dropprimary: Drops
  //-----------------------------------------------------------------------------
  C_BaseHLPlayer::C_BaseHLPlayer()
  {
 +	m_bAbaddonFlight = false;
++	m_flAbaddonDashReady = 0.0f;
 +	m_nAbaddonPlasmaMount = -1;
 +	m_flAbaddonEnergy = 0.0f;
 +	m_nAbaddonPlasmaRounds = 0;
@@ -57,13 +74,26 @@ index fbc40eb..ae840f7 100644
  	AddVar( &m_Local.m_vecPunchAngle, &m_Local.m_iv_vecPunchAngle, LATCH_SIMULATION_VAR );
  	AddVar( &m_Local.m_vecPunchAngleVel, &m_Local.m_iv_vecPunchAngleVel, LATCH_SIMULATION_VAR );
  
-@@ -624,11 +651,21 @@ void C_BaseHLPlayer::PerformClientSideNPCSpeedModifiers( float flFrameTime, CUse
+@@ -624,11 +662,41 @@ void C_BaseHLPlayer::PerformClientSideNPCSpeedModifiers( float flFrameTime, CUse
  //-----------------------------------------------------------------------------
  // Purpose: Input handling
  //-----------------------------------------------------------------------------
++bool C_BaseHLPlayer::CanAbaddonFly()
++{
++	const int viewIndex = render->GetViewEntity();
++	C_BaseEntity *ground = GetGroundEntity();
++	return gpGlobals->maxClients == 1 && IsAlive() && !IsObserver() && !g_pIntroData && GetMoveType() == MOVETYPE_WALK &&
++		!IsInAVehicle() && !GetMoveParent() && !GetUseEntity() &&
++		( viewIndex == 0 || viewIndex == entindex() ) &&
++		( !ground || ground->GetMoveType() != MOVETYPE_PUSH ) &&
++		!m_HL2Local.m_hLadder.Get() && !GetLadderMove()->m_bForceLadderMove &&
++		!IsDucked() && !IsDucking() && GetWaterLevel() < WL_Waist &&
++		!( GetFlags() & ( FL_FROZEN | FL_ONTRAIN | FL_ATCONTROLS ) );
++}
++
 +void C_BaseHLPlayer::ItemPostFrame()
 +{
-+	if ( IsAbaddonFlightEnabled() )
++	if ( IsAbaddonFlightEnabled() && CanAbaddonFly() && !( m_nButtons & IN_USE ) )
 +	{
 +		CalcViewModelView( EyePosition(), EyeAngles() );
 +		return;
@@ -74,21 +104,31 @@ index fbc40eb..ae840f7 100644
  bool C_BaseHLPlayer::CreateMove( float flInputSampleTime, CUserCmd *pCmd )
  {
  	bool bResult = BaseClass::CreateMove( flInputSampleTime, pCmd );
++	if ( pCmd->buttons & IN_USE )
++		abaddon::pilotInput.Stop();
++	else if ( abaddon::pilotInput.Active() )
++	{
++		abaddon::pilotInput.Read( pCmd->viewangles );
++		pCmd->buttons &= ~IN_SPEED;
++	}
  
 -	if ( !IsInAVehicle() )
-+	if ( !IsInAVehicle() && !IsAbaddonFlightEnabled() )
++	if ( !IsInAVehicle() && !( IsAbaddonFlightEnabled() && CanAbaddonFly() && !( pCmd->buttons & IN_USE ) ) )
  	{
  		PerformClientSideObstacleAvoidance( TICK_INTERVAL, pCmd );
  		PerformClientSideNPCSpeedModifiers( TICK_INTERVAL, pCmd );
 diff --git a/src/game/client/hl2/c_basehlplayer.h b/src/game/client/hl2/c_basehlplayer.h
-index c6507e9..78ab056 100644
+index c6507e9..2c76b89 100644
 --- a/src/game/client/hl2/c_basehlplayer.h
 +++ b/src/game/client/hl2/c_basehlplayer.h
-@@ -23,6 +23,13 @@ public:
+@@ -23,6 +23,16 @@ public:
  	DECLARE_CLIENTCLASS();
  	DECLARE_PREDICTABLE();
  
 +	bool IsAbaddonFlightEnabled() const { return m_bAbaddonFlight; }
++	bool CanAbaddonFly();
++	float GetAbaddonDashReady() const { return m_flAbaddonDashReady; }
++	void SetAbaddonDashReady( float readyAt ) { m_flAbaddonDashReady = readyAt; }
 +	int GetAbaddonPlasmaMount() const { return m_nAbaddonPlasmaMount; }
 +	float GetAbaddonEnergy() const { return m_flAbaddonEnergy; }
 +	int GetAbaddonMines() const { return m_nAbaddonMines; }
@@ -98,7 +138,7 @@ index c6507e9..78ab056 100644
  						C_BaseHLPlayer();
  
  	virtual void		OnDataChanged( DataUpdateType_t updateType );
-@@ -47,6 +54,7 @@ public:
+@@ -47,6 +57,7 @@ public:
  	
  	// Input handling
  	virtual bool	CreateMove( float flInputSampleTime, CUserCmd *pCmd );
@@ -106,11 +146,12 @@ index c6507e9..78ab056 100644
  	void			PerformClientSideObstacleAvoidance( float flFrameTime, CUserCmd *pCmd );
  	void			PerformClientSideNPCSpeedModifiers( float flFrameTime, CUserCmd *pCmd );
  
-@@ -58,8 +66,15 @@ public:
+@@ -58,8 +69,16 @@ public:
  	EHANDLE				m_hClosestNPC;
  	float				m_flSpeedModTime;
  	bool				m_fIsSprinting;
 +	bool m_bAbaddonFlight;
++	float m_flAbaddonDashReady;
  
  private:
 +	int m_nAbaddonPlasmaMount;
@@ -122,13 +163,42 @@ index c6507e9..78ab056 100644
  	C_BaseHLPlayer( const C_BaseHLPlayer & ); // not defined, not accessible
  	
  	bool				TestMove( const Vector &pos, float fVertDist, float radius, const Vector &objPos, const Vector &objDir );
-diff --git a/src/game/client/in_main.cpp b/src/game/client/in_main.cpp
-index 21eb30a..fbfb354 100644
---- a/src/game/client/in_main.cpp
-+++ b/src/game/client/in_main.cpp
-@@ -44,6 +44,10 @@ extern ConVar cam_idealyaw;
- // For showing/hiding the scoreboard
- #include <game/client/iviewport.h>
+diff --git a/src/game/client/hl2/c_weapon__stubs_hl2.cpp b/src/game/client/hl2/c_weapon__stubs_hl2.cpp
+index 68693bf..4c24879 100644
+--- a/src/game/client/hl2/c_weapon__stubs_hl2.cpp
++++ b/src/game/client/hl2/c_weapon__stubs_hl2.cpp
+@@ -8,6 +8,7 @@
+ #include "c_weapon__stubs.h"
+ #include "basehlcombatweapon_shared.h"
+ #include "c_basehlcombatweapon.h"
++#include "abaddon_gate_view.h"
+ 
+ // memdbgon must be the last include file in a .cpp file!!!
+ #include "tier0/memdbgon.h"
+diff --git a/src/game/client/hud.cpp b/src/game/client/hud.cpp
+index af50b18..8483e28 100644
+--- a/src/game/client/hud.cpp
++++ b/src/game/client/hud.cpp
+@@ -434,6 +434,12 @@ void CHud::Init( void )
+ 				}
+ 
+ 				KeyValues *key = kv->FindKey( pPanel->GetName(), false );
++#if defined( HL2_CLIENT_DLL ) && !defined( HL2MP ) && !defined( PORTAL )
++				KeyValues::AutoDelete abaddonLayout( "layout" );
++				if ( !key && FStrEq( pPanel->GetName(), "HudAbaddonArsenal" ) &&
++					abaddonLayout->LoadFromFile( filesystem, "scripts/abaddon_hudlayout.res" ) )
++					key = abaddonLayout->FindKey( pPanel->GetName(), false );
++#endif
+ 				if ( !key )
+ 				{
+ 					Msg( "Hud element '%s' doesn't have an entry '%s' in scripts/HudLayout.res\n", m_HudList[i]->GetName(), pPanel->GetName() );
+diff --git a/src/game/client/in_joystick.cpp b/src/game/client/in_joystick.cpp
+index 71d03a0..0acdf98 100644
+--- a/src/game/client/in_joystick.cpp
++++ b/src/game/client/in_joystick.cpp
+@@ -40,6 +40,10 @@
+ #include "c_basehlplayer.h"
+ #endif
  
 +#if defined( HL2_CLIENT_DLL ) && !defined( HL2MP ) && !defined( PORTAL )
 +#include "hl2/abaddon_flight_input.h"
@@ -137,25 +207,168 @@ index 21eb30a..fbfb354 100644
  // memdbgon must be the last include file in a .cpp file!!!
  #include "tier0/memdbgon.h"
  
-@@ -778,6 +782,16 @@ void CInput::AdjustAngles ( float frametime )
+@@ -848,7 +852,12 @@ void CInput::JoyStickMove( float frametime, CUserCmd *cmd )
+ 	}
+ 
+ 	angle = JoyStickAdjustYaw( angle );
+-	viewangles[YAW] += angle;
++#if defined( HL2_CLIENT_DLL ) && !defined( HL2MP ) && !defined( PORTAL )
++	const bool flying = abaddon::pilotInput.Active();
++	if ( flying ) abaddon::pilotInput.Look( 0, angle );
++	else
++#endif
++		viewangles[YAW] += angle;
+ 	cmd->mousedx = angle;
+ 
+ 	// apply look control
+@@ -864,7 +873,11 @@ void CInput::JoyStickMove( float frametime, CUserCmd *cmd )
+ 		{
+ 			angle = m_flPreviousJoystickPitch * joy_pitchsensitivity.GetFloat() * aspeed * 180.0;
+ 		}
+-		viewangles[PITCH] += angle;
++#if defined( HL2_CLIENT_DLL ) && !defined( HL2MP ) && !defined( PORTAL )
++		if ( flying ) abaddon::pilotInput.Look( angle, 0 );
++		else
++#endif
++			viewangles[PITCH] += angle;
+ 		cmd->mousedy = angle;
+ 		view->StopPitchDrift();
+ 		if( m_flPreviousJoystickPitch == 0.f && lookspring.GetFloat() == 0.f )
+@@ -907,6 +920,13 @@ void CInput::JoyStickMove( float frametime, CUserCmd *cmd )
+ 		}
+ 	}
+ 
++#if defined( HL2_CLIENT_DLL ) && !defined( HL2MP ) && !defined( PORTAL )
++	if ( flying )
++	{
++		abaddon::pilotInput.Publish( viewangles );
++		return;
++	}
++#endif
+ 	// Bound pitch
+ 	viewangles[PITCH] = clamp( viewangles[ PITCH ], -cl_pitchup.GetFloat(), cl_pitchdown.GetFloat() );
+ 
+diff --git a/src/game/client/in_main.cpp b/src/game/client/in_main.cpp
+index 21eb30a..348679a 100644
+--- a/src/game/client/in_main.cpp
++++ b/src/game/client/in_main.cpp
+@@ -44,6 +44,11 @@ extern ConVar cam_idealyaw;
+ // For showing/hiding the scoreboard
+ #include <game/client/iviewport.h>
+ 
++#if defined( HL2_CLIENT_DLL ) && !defined( HL2MP ) && !defined( PORTAL )
++#include "hl2/abaddon_flight_input.h"
++#include "inputsystem/iinputsystem.h"
++#endif
++
+ // memdbgon must be the last include file in a .cpp file!!!
+ #include "tier0/memdbgon.h"
+ 
+@@ -137,6 +142,16 @@ static	kbutton_t	in_duck;
+ static	kbutton_t	in_reload;
+ static	kbutton_t	in_alt1;
+ static	kbutton_t	in_alt2;
++#if defined( HL2_CLIENT_DLL ) && !defined( HL2MP ) && !defined( PORTAL )
++static kbutton_t in_abaddon_dash;
++static kbutton_t in_abaddon_brake;
++abaddon::FlightInput abaddon::pilotInput;
++CON_COMMAND( abaddon_level, "Ease the scanner back to the horizon around its current nose axis" )
++{
++	abaddon::pilotInput.Level();
++}
++
++#endif
+ static	kbutton_t	in_score;
+ static	kbutton_t	in_break;
+ static	kbutton_t	in_zoom;
+@@ -554,6 +569,24 @@ Return 1 to allow engine to process the key, otherwise, act on it as needed
+ */
+ int CInput::KeyEvent( int down, ButtonCode_t code, const char *pszCurrentBinding )
+ {
++#if defined( HL2_CLIENT_DLL ) && !defined( HL2MP ) && !defined( PORTAL )
++	// Also work with an earlier campaign config without replacing user binds.
++	if ( down && ( !pszCurrentBinding || !*pszCurrentBinding ) )
++	{
++		if ( code == KEY_F4 ) { engine->ClientCmd_Unrestricted( "abaddon_debug_menu\n" ); return 0; }
++		if ( code == KEY_F9 && abaddon::pilotInput.Active() )
++		{
++			engine->ClientCmd_Unrestricted( "toggle abaddon_chase\n" );
++			return 0;
++		}
++		if ( code == KEY_H && abaddon::pilotInput.Active() ) { abaddon::pilotInput.Level(); return 0; }
++	}
++	// Reserve these physical keys in flight even with an older/custom config.
++	// Let key-up through so a +command started on foot can still release.
++	if ( down && ( code == KEY_LSHIFT || code == KEY_F ) && abaddon::pilotInput.Active() &&
++		!( in_use.state & 1 ) && !UseVR() && !engine->IsPaused() && !vgui::surface()->IsCursorVisible() )
++		return 0;
++#endif
+ 	// Deal with camera intercepting the mouse
+ 	if ( ( code == MOUSE_LEFT ) || ( code == MOUSE_RIGHT ) )
+ 	{
+@@ -769,6 +802,9 @@ void CInput::AdjustAngles ( float frametime )
+ 	QAngle viewangles;
+ 	
+ 	// Determine control scaling factor ( multiplies time )
++#if defined( HL2_CLIENT_DLL ) && !defined( HL2MP ) && !defined( PORTAL )
++	const float sample = in_usekeyboardsampletime.GetBool() ? MIN( m_flKeyboardSampleTime, frametime ) : frametime;
++#endif
+ 	speed = DetermineKeySpeed( frametime );
+ 	if ( speed <= 0.0f )
+ 	{
+@@ -778,6 +814,22 @@ void CInput::AdjustAngles ( float frametime )
  	// Retrieve latest view direction from engine
  	engine->GetViewAngles( viewangles );
  
 +#if defined( HL2_CLIENT_DLL ) && !defined( HL2MP ) && !defined( PORTAL )
-+	if ( AbaddonFlightInputActive() )
++	if ( !UseVR() && abaddon::pilotInput.Begin( viewangles, ( in_use.state & 1 ) != 0 ) )
 +	{
-+		const float roll = ( KeyState( &in_alt2 ) - KeyState( &in_alt1 ) ) * 128.0f * frametime;
-+		AbaddonApplyLocalLook( viewangles, 0.0f, 0.0f, roll );
-+		engine->SetViewAngles( viewangles );
++		if ( !engine->IsPaused() && !vgui::surface()->IsCursorVisible() )
++		{
++			// Poll the held keys on every sample, independent of OS key repeat.
++			const float roll = abaddon::BankInput( inputsystem->IsButtonDown( KEY_LSHIFT ),
++				inputsystem->IsButtonDown( KEY_F ), KeyState( &in_alt1 ), KeyState( &in_alt2 ) );
++			abaddon::pilotInput.Bank( roll, sample );
++			abaddon::pilotInput.Publish( viewangles );
++		}
 +		return;
 +	}
++	abaddon::pilotInput.Stop();
 +#endif
 +
  	// Adjust YAW
  	AdjustYaw( speed, viewangles );
  
+@@ -1464,6 +1516,10 @@ int CInput::GetButtonBits( int bResetState )
+ 	CalcButtonBits( bits, IN_RELOAD, s_ClearInputState, &in_reload, bResetState );
+ 	CalcButtonBits( bits, IN_ALT1, s_ClearInputState, &in_alt1, bResetState );
+ 	CalcButtonBits( bits, IN_ALT2, s_ClearInputState, &in_alt2, bResetState );
++#if defined( HL2_CLIENT_DLL ) && !defined( HL2MP ) && !defined( PORTAL )
++	CalcButtonBits( bits, IN_ABADDON_DASH, s_ClearInputState, &in_abaddon_dash, bResetState );
++	CalcButtonBits( bits, IN_ABADDON_BRAKE, s_ClearInputState, &in_abaddon_brake, bResetState );
++#endif
+ 	CalcButtonBits( bits, IN_SCORE, s_ClearInputState, &in_score, bResetState );
+ 	CalcButtonBits( bits, IN_ZOOM, s_ClearInputState, &in_zoom, bResetState );
+ 	CalcButtonBits( bits, IN_GRENADE1, s_ClearInputState, &in_grenade1, bResetState );
+@@ -1608,6 +1664,16 @@ static ConCommand startalt1("+alt1", IN_Alt1Down);
+ static ConCommand endalt1("-alt1", IN_Alt1Up);
+ static ConCommand startalt2("+alt2", IN_Alt2Down);
+ static ConCommand endalt2("-alt2", IN_Alt2Up);
++#if defined( HL2_CLIENT_DLL ) && !defined( HL2MP ) && !defined( PORTAL )
++static void AbaddonDashDown( const CCommand &args ) { KeyDown( &in_abaddon_dash, args[1] ); }
++static void AbaddonDashUp( const CCommand &args ) { KeyUp( &in_abaddon_dash, args[1] ); }
++static void AbaddonBrakeDown( const CCommand &args ) { KeyDown( &in_abaddon_brake, args[1] ); }
++static void AbaddonBrakeUp( const CCommand &args ) { KeyUp( &in_abaddon_brake, args[1] ); }
++static ConCommand startAbaddonDash( "+abaddon_dash", AbaddonDashDown, "Dash along Abaddon flight thrust" );
++static ConCommand endAbaddonDash( "-abaddon_dash", AbaddonDashUp );
++static ConCommand startAbaddonBrake( "+abaddon_brake", AbaddonBrakeDown, "Hold Abaddon flight air brake" );
++static ConCommand endAbaddonBrake( "-abaddon_brake", AbaddonBrakeUp );
++#endif
+ static ConCommand startscore("+score", IN_ScoreDown);
+ static ConCommand endscore("-score", IN_ScoreUp);
+ static ConCommand startshowscores("+showscores", IN_ScoreDown);
 diff --git a/src/game/client/in_mouse.cpp b/src/game/client/in_mouse.cpp
-index bcf715a..bbfc086 100644
+index bcf715a..fc66d3f 100644
 --- a/src/game/client/in_mouse.cpp
 +++ b/src/game/client/in_mouse.cpp
 @@ -29,6 +29,10 @@
@@ -169,14 +382,15 @@ index bcf715a..bbfc086 100644
  #if defined( _X360 )
  #include "xbox/xbox_win32stubs.h"
  #endif
-@@ -452,6 +456,15 @@ void CInput::ScaleMouse( float *x, float *y )
+@@ -452,6 +456,16 @@ void CInput::ScaleMouse( float *x, float *y )
  //-----------------------------------------------------------------------------
  void CInput::ApplyMouse( QAngle& viewangles, CUserCmd *cmd, float mouse_x, float mouse_y )
  {
 +#if defined( HL2_CLIENT_DLL ) && !defined( HL2MP ) && !defined( PORTAL )
-+	if ( AbaddonFlightInputActive() )
++	if ( abaddon::pilotInput.Active() )
 +	{
-+		AbaddonApplyLocalLook( viewangles, m_pitch->GetFloat() * mouse_y, -m_yaw.GetFloat() * mouse_x, 0.0f );
++		abaddon::pilotInput.Look( m_pitch->GetFloat() * mouse_y, -m_yaw.GetFloat() * mouse_x );
++		abaddon::pilotInput.Publish( viewangles );
 +		cmd->mousedx = (int)mouse_x;
 +		cmd->mousedy = (int)mouse_y;
 +		return;
@@ -185,8 +399,121 @@ index bcf715a..bbfc086 100644
  	if ( !((in_strafe.state & 1) || lookstrafe.GetInt()) )
  	{
  #ifdef PORTAL
+diff --git a/src/game/client/view.cpp b/src/game/client/view.cpp
+index 333a275..dd828a2 100644
+--- a/src/game/client/view.cpp
++++ b/src/game/client/view.cpp
+@@ -6,6 +6,9 @@
+ 
+ #include "cbase.h"
+ #include "view.h"
++#if defined( HL2_CLIENT_DLL ) && !defined( HL2MP ) && !defined( PORTAL )
++#include "hl2/abaddon_flight_input.h"
++#endif
+ #include "iviewrender.h"
+ #include "iviewrender_beams.h"
+ #include "view_shared.h"
+@@ -69,6 +72,10 @@ bool ToolFramework_SetupEngineMicrophone( Vector &origin, QAngle &angles );
+ 
+ 
+ extern ConVar default_fov;
++#if defined( HL2_CLIENT_DLL ) && !defined( HL2MP ) && !defined( PORTAL )
++namespace abaddon { void ApplyChaseView( CViewSetup &view ); }
++#endif
++
+ extern bool g_bRenderingScreenshot;
+ 
+ #if !defined( _X360 )
+@@ -712,6 +719,13 @@ void CViewRender::SetUpViews()
+ 		// Even if the engine is paused need to override the view
+ 		// for keeping the camera control during pause.
+ 		g_pClientMode->OverrideView( &view );
++#if defined( HL2_CLIENT_DLL ) && !defined( HL2MP ) && !defined( PORTAL )
++		if ( !UseVR() && !engine->IsPlayingDemo() && !g_nKillCamMode )
++		{
++			abaddon::ApplyPilotView( view.angles );
++			abaddon::ApplyChaseView( view );
++		}
++#endif
+ 	}
+ 
+ 	// give the toolsystem a chance to override the view
+diff --git a/src/game/client/viewrender.cpp b/src/game/client/viewrender.cpp
+index a629071..82f9cd1 100644
+--- a/src/game/client/viewrender.cpp
++++ b/src/game/client/viewrender.cpp
+@@ -77,6 +77,10 @@
+ // Projective textures
+ #include "C_Env_Projected_Texture.h"
+ 
++#if defined( HL2_CLIENT_DLL ) && !defined( HL2MP ) && !defined( PORTAL )
++#include "hl2/abaddon_flight_view.h"
++#endif
++
+ // memdbgon must be the last include file in a .cpp file!!!
+ #include "tier0/memdbgon.h"
+ 
+@@ -1084,6 +1088,11 @@ void CViewRender::DrawViewModels( const CViewSetup &view, bool drawViewmodel )
+ 	if( bUseDepthHack )
+ 		pRenderContext->DepthRange( 0.0f, 0.1f );
+ 	
++#if defined( HL2_CLIENT_DLL ) && !defined( HL2MP ) && !defined( PORTAL )
++	if ( bShouldDrawPlayerViewModel && abaddon::DrawFlightCockpit( viewModelSetup ) )
++		bShouldDrawPlayerViewModel = false;
++#endif
++
+ 	if ( bShouldDrawPlayerViewModel || bShouldDrawToolViewModels )
+ 	{
+ 
+@@ -1358,6 +1367,10 @@ void CViewRender::ViewDrawScene( bool bDrew3dSkybox, SkyboxVisibility_t nSkyboxV
+ 	ParticleMgr()->IncrementFrameCode();
+ 
+ 	DrawWorldAndEntities( drawSkybox, view, nClearFlags, pCustomVisibility );
++#if defined( HL2_CLIENT_DLL ) && !defined( HL2MP ) && !defined( PORTAL )
++	if ( viewID == VIEW_MAIN )
++		abaddon::DrawChaseScanner( view );
++#endif
+ 
+ 	// Disable fog for the rest of the stuff
+ 	DisableFog();
+@@ -1965,6 +1978,19 @@ void CViewRender::RenderView( const CViewSetup &view, int nClearFlags, int whatT
+ 		}
+ 	#endif
+ 
++#if defined( HL2_CLIENT_DLL ) && !defined( HL2MP ) && !defined( PORTAL )
++		CViewSetup rear;
++		ITexture *rearTarget = NULL;
++		if ( (whatToDraw & RENDERVIEW_DRAWHUD) && abaddon::RearView( view, rear, rearTarget ) )
++		{
++			Frustum rearFrustum;
++			render->Push3DView( rear, VIEW_CLEAR_DEPTH | VIEW_CLEAR_COLOR, rearTarget, (VPlane *)rearFrustum );
++			ViewDrawScene( false, SKYBOX_2DSKYBOX_VISIBLE, rear, 0, VIEW_MONITOR );
++			render->PopView( rearFrustum );
++			abaddon::RearViewDrawn();
++		}
++#endif
++
+ 		g_bRenderingView = true;
+ 
+ 		// Must be first 
+diff --git a/src/game/server/gameinterface.cpp b/src/game/server/gameinterface.cpp
+index ff077ea..1735099 100644
+--- a/src/game/server/gameinterface.cpp
++++ b/src/game/server/gameinterface.cpp
+@@ -961,6 +961,11 @@ bool CServerGameDLL::LevelInit( const char *pMapName, char const *pMapEntities,
+ 	}
+ #endif // USES_ECON_ITEMS
+ 
++#if defined( HL2_EPISODIC ) && !defined( HL2MP ) && !defined( PORTAL )
++	// One pair of DLLs serves all campaigns. Select the rules before spawning
++	// entities on both fresh starts and save restores, including a return to HL2.
++	hl2_episodic.SetValue( pMapName && ( !Q_strnicmp( pMapName, "ep1_", 4 ) || !Q_strnicmp( pMapName, "ep2_", 4 ) ) );
++#endif
+ 	ResetWindspeed();
+ 	UpdateChapterRestrictions( pMapName );
+ 
 diff --git a/src/game/server/hl2/hl2_player.cpp b/src/game/server/hl2/hl2_player.cpp
-index e7583f5..0522172 100644
+index e7583f5..6ec779d 100644
 --- a/src/game/server/hl2/hl2_player.cpp
 +++ b/src/game/server/hl2/hl2_player.cpp
 @@ -13,6 +13,7 @@
@@ -197,18 +524,25 @@ index e7583f5..0522172 100644
  #include "ai_interactions.h"
  #include "ai_squad.h"
  #include "igamemovement.h"
-@@ -55,6 +56,10 @@
+@@ -55,6 +56,17 @@
  #include "portal_player.h"
  #endif // PORTAL
  
++#include "abaddon_campaign.h"
++#include "abaddon_phasegate.h"
 +#include "abaddon_projectile_server.h"
 +#include "abaddon_mine_server.h"
 +#include "abaddon_recovery_server.h"
++#include "abaddon_enemy_server.h"
++#include "abaddon_machine_server.h"
++#include "abaddon_support_server.h"
++#include "abaddon_reactor_server.h"
++#include "abaddon_campaign_drones.h"
 +
  // memdbgon must be the last include file in a .cpp file!!!
  #include "tier0/memdbgon.h"
  
-@@ -78,6 +83,7 @@ extern ConVar autoaim_max_dist;
+@@ -78,6 +90,7 @@ extern ConVar autoaim_max_dist;
  extern int gEvilImpulse101;
  
  ConVar sv_autojump( "sv_autojump", "0" );
@@ -216,11 +550,17 @@ index e7583f5..0522172 100644
  
  ConVar hl2_walkspeed( "hl2_walkspeed", "150" );
  ConVar hl2_normspeed( "hl2_normspeed", "190" );
-@@ -321,6 +327,16 @@ BEGIN_DATADESC( CHL2_Player )
+@@ -321,6 +334,22 @@ BEGIN_DATADESC( CHL2_Player )
  	DEFINE_FIELD( m_bSprintEnabled, FIELD_BOOLEAN ),
  	DEFINE_FIELD( m_flTimeAllSuitDevicesOff, FIELD_TIME ),
  	DEFINE_FIELD( m_fIsSprinting, FIELD_BOOLEAN ),
 +	DEFINE_FIELD( m_bAbaddonFlight, FIELD_BOOLEAN ),
++	DEFINE_FIELD( m_flAbaddonDashReady, FIELD_TIME ),
++	DEFINE_FIELD( m_bAbaddonFlightRequested, FIELD_BOOLEAN ),
++	DEFINE_FIELD( m_bAbaddonEquipped, FIELD_BOOLEAN ),
++	DEFINE_FIELD( m_bAbaddonFlightViewStored, FIELD_BOOLEAN ),
++	DEFINE_FIELD( m_angAbaddonFlightView, FIELD_VECTOR ),
++	DEFINE_FIELD( m_flAbaddonResumeAt, FIELD_TIME ),
 +	DEFINE_FIELD( m_nAbaddonPlasmaMount, FIELD_INTEGER ),
 +	DEFINE_FIELD( m_flAbaddonEnergy, FIELD_FLOAT ),
 +	DEFINE_FIELD( m_nAbaddonPlasmaRounds, FIELD_INTEGER ),
@@ -233,22 +573,24 @@ index e7583f5..0522172 100644
  	DEFINE_FIELD( m_fIsWalking, FIELD_BOOLEAN ),
  
  	/*
-@@ -389,6 +405,10 @@ END_DATADESC()
+@@ -389,6 +418,11 @@ END_DATADESC()
  
  CHL2_Player::CHL2_Player()
  {
-+	m_bAbaddonFlight = false;
++	ResetAbaddonFlightControl();
++	m_bAbaddonEquipped = false;
 +	m_nAbaddonShotSequence = 0;
 +	ResetAbaddonMounts();
 +	ResetAbaddonArsenal();
  	m_nNumMissPositions	= 0;
  	m_pPlayerAISquad = 0;
  	m_bSprintEnabled = true;
-@@ -419,6 +439,12 @@ CSuitPowerDevice SuitDeviceBreather( bits_SUIT_DEVICE_BREATHER, 6.7f );		// 100
+@@ -419,6 +453,13 @@ CSuitPowerDevice SuitDeviceBreather( bits_SUIT_DEVICE_BREATHER, 6.7f );		// 100
  IMPLEMENT_SERVERCLASS_ST(CHL2_Player, DT_HL2_Player)
  	SendPropDataTable(SENDINFO_DT(m_HL2Local), &REFERENCE_SEND_TABLE(DT_HL2Local), SendProxy_SendLocalDataTable),
  	SendPropBool( SENDINFO(m_fIsSprinting) ),
 +	SendPropBool( SENDINFO(m_bAbaddonFlight) ),
++	SendPropFloat( SENDINFO(m_flAbaddonDashReady), 0, SPROP_NOSCALE ),
 +	SendPropInt( SENDINFO(m_nAbaddonPlasmaMount), 4 ),
 +	SendPropFloat( SENDINFO(m_flAbaddonEnergy), 10, 0, 0.0f, abaddon::FlightEnergyMax ),
 +	SendPropInt( SENDINFO(m_nAbaddonPlasmaRounds), 3, SPROP_UNSIGNED ),
@@ -257,7 +599,7 @@ index e7583f5..0522172 100644
  END_SEND_TABLE()
  
  
-@@ -435,6 +461,12 @@ void CHL2_Player::Precache( void )
+@@ -435,6 +476,20 @@ void CHL2_Player::Precache( void )
  	PrecacheScriptSound( "HL2Player.TrainUse" );
  	PrecacheScriptSound( "HL2Player.Use" );
  	PrecacheScriptSound( "HL2Player.BurnPain" );
@@ -265,32 +607,76 @@ index e7583f5..0522172 100644
 +	PrecacheScriptSound( "Weapon_AR2.Single" );
 +	UTIL_PrecacheOther( "abaddon_flight_bolt" );
 +	UTIL_PrecacheOther( "abaddon_flight_mine" );
++	UTIL_PrecacheOther( "abaddon_support" );
++	UTIL_PrecacheOther( "weapon_d6_phasegate" );
++	AbaddonPrecacheEnemies();
++	AbaddonPrecacheCampaignDrones();
++	PrecacheModel( "models/drmd/mount_pulse.mdl" );
++	PrecacheModel( "models/drmd/mount_arc.mdl" );
++	PrecacheModel( "models/combine_scanner.mdl" );
++	PrecacheModel( "models/gibs/strider_weapon.mdl" );
 +	UTIL_PrecacheOther( "abaddon_energy_cloud" );
 +	PrecacheScriptSound( "Weapon_PhysCannon.Drop" );
  }
  
  //-----------------------------------------------------------------------------
-@@ -1047,8 +1079,65 @@ bool CHL2_Player::HandleInteraction(int interactionType, void *data, CBaseCombat
+@@ -1047,8 +1102,115 @@ bool CHL2_Player::HandleInteraction(int interactionType, void *data, CBaseCombat
  }
  
  
 +bool CHL2_Player::CanAbaddonFly()
 +{
-+	return gpGlobals->maxClients == 1 && IsAlive() && !IsObserver() &&
++	CBaseEntity *viewOwner = GetViewEntity();
++	CBaseEntity *ground = GetGroundEntity();
++	return gpGlobals->maxClients == 1 && IsAlive() && !IsObserver() && !g_fGameOver &&
++		!IsPlayerLockedInPlace() && ( !g_hIntroScript.Get() || !g_hIntroScript->IsIntroActive() ) &&
 +		GetMoveType() == MOVETYPE_WALK && !IsInAVehicle() && !GetMoveParent() && !GetUseEntity() &&
-+		!IsDucked() && !IsDucking() && !( GetFlags() & ( FL_FROZEN | FL_ONTRAIN ) ) &&
-+		!( m_afPhysicsFlags & PFLAG_ONBARNACLE );
++		( !viewOwner || viewOwner == this ) && ( !ground || ground->GetMoveType() != MOVETYPE_PUSH ) &&
++		!m_HL2Local.m_hLadder.Get() && !GetLadderMove()->m_bForceLadderMove &&
++		!IsDucked() && !IsDucking() && GetWaterLevel() < WL_Waist &&
++		!( GetFlags() & ( FL_FROZEN | FL_ONTRAIN | FL_ATCONTROLS ) ) &&
++		!( m_afPhysicsFlags & ( PFLAG_ONBARNACLE | PFLAG_DIROVERRIDE ) );
++}
++
++void CHL2_Player::ResetAbaddonFlightControl()
++{
++	m_bAbaddonFlight = false;
++	m_bAbaddonFlightRequested = false;
++	m_bAbaddonFlightViewStored = false;
++	m_angAbaddonFlightView.Init();
++	m_flAbaddonDashReady = 0.0f;
++	m_flAbaddonResumeAt = 0.0f;
++}
++
++void CHL2_Player::UpdateAbaddonFlightControl( bool usingEntity )
++{
++	if ( usingEntity || !CanAbaddonFly() )
++	{
++		// Use, a scripted camera, train or other engine owner retains HL2
++		// movement without modifying its view or velocity. Keep the preference.
++		m_bAbaddonFlight = false;
++		m_bAbaddonFlightViewStored = false;
++		m_flAbaddonResumeAt = gpGlobals->curtime + 0.25f;
++		return;
++	}
++
++	m_bAbaddonFlight = WantsAbaddonFlight() && gpGlobals->curtime >= m_flAbaddonResumeAt;
++	if ( m_bAbaddonFlight )
++		m_Local.m_flFallVelocity = 0.0f;
 +}
 +
 +void CHL2_Player::SetAbaddonFlightEnabled( bool enabled )
 +{
-+	if ( IsAbaddonFlightEnabled() == enabled || ( enabled && !CanAbaddonFly() ) )
++	if ( enabled && !CanAbaddonFly() )
 +		return;
++	const bool levelView = !enabled && IsAbaddonFlightEnabled() && CanAbaddonFly();
++	m_bAbaddonFlightRequested = enabled;
 +	m_bAbaddonFlight = enabled;
-+	m_Local.m_flFallVelocity = 0.0f;
-+	if ( !enabled && IsAlive() && GetMoveType() == MOVETYPE_WALK && !IsInAVehicle() && !GetMoveParent() )
++	m_bAbaddonFlightViewStored = false;
++	if ( levelView )
 +	{
 +		SetAbsVelocity( vec3_origin );
++		m_Local.m_flFallVelocity = 0.0f;
 +		QAngle level = LocalEyeAngles();
 +		level[PITCH] = clamp( AngleNormalize( level[PITCH] ), -89.0f, 89.0f );
 +		level[ROLL] = 0.0f;
@@ -298,15 +684,15 @@ index e7583f5..0522172 100644
 +	}
 +}
 +
-+CON_COMMAND( abaddon_flight, "Toggle experimental 6DOF flight in a standing single-player session" )
++CON_COMMAND( abaddon_flight, "Toggle Abaddon flight in a single-player session" )
 +{
 +	CHL2_Player *pilot = dynamic_cast<CHL2_Player *>( UTIL_GetCommandClient() );
 +	if ( !pilot )
 +		return;
-+	const bool enable = !pilot->IsAbaddonFlightEnabled();
++	const bool enable = !pilot->WantsAbaddonFlight();
 +	if ( enable && !pilot->CanAbaddonFly() )
 +	{
-+		ClientPrint( pilot, HUD_PRINTCONSOLE, "Abaddon: flight requires a live, standing single-player pilot.\n" );
++		ClientPrint( pilot, HUD_PRINTCONSOLE, "Abaddon: flight is unavailable while HL2 controls the player.\n" );
 +		return;
 +	}
 +	pilot->SetAbaddonFlightEnabled( enable );
@@ -323,30 +709,84 @@ index e7583f5..0522172 100644
 +	const QAngle &angles = pilot->LocalEyeAngles();
 +	char status[192];
 +	V_snprintf( status, sizeof( status ),
-+		"ABADDON_FLIGHT %d pos %.1f %.1f %.1f vel %.1f %.1f %.1f ang %.1f %.1f %.1f\n",
++		"ABADDON_FLIGHT %d pos %.1f %.1f %.1f vel %.1f %.1f %.1f ang %.1f %.1f %.1f requested %d\n",
 +		pilot->IsAbaddonFlightEnabled() ? 1 : 0, origin.x, origin.y, origin.z,
-+		velocity.x, velocity.y, velocity.z, angles.x, angles.y, angles.z );
++		velocity.x, velocity.y, velocity.z, angles.x, angles.y, angles.z, pilot->WantsAbaddonFlight() ? 1 : 0 );
 +	ClientPrint( pilot, HUD_PRINTCONSOLE, status );
 +}
 +
  void CHL2_Player::PlayerRunCommand(CUserCmd *ucmd, IMoveHelper *moveHelper)
  {
-+	if ( IsAbaddonFlightEnabled() && !CanAbaddonFly() )
-+		SetAbaddonFlightEnabled( false );
++	extern bool AbaddonSkippingScene();
++	if ( AbaddonSkippingScene() )
++	{
++		// Do not accelerate held player inputs under the cinematic overlay.
++		ucmd->forwardmove = ucmd->sidemove = ucmd->upmove = 0;
++		ucmd->buttons = ucmd->impulse = ucmd->weaponselect = 0;
++	}
++	const bool usingEntity = ( ucmd->buttons & IN_USE ) != 0;
++	if ( usingEntity && IsAbaddonFlightEnabled() && CanAbaddonFly() )
++	{
++		// +use hands the normal view and movement path back to Source.
++		ucmd->viewangles[PITCH] = clamp( AngleNormalize( ucmd->viewangles[PITCH] ), -89.0f, 89.0f );
++		ucmd->viewangles[ROLL] = 0.0f;
++		SnapEyeAngles( ucmd->viewangles );
++	}
++	UpdateAbaddonFlightControl( usingEntity );
  	// Handle FL_FROZEN.
  	if ( m_afPhysicsFlags & PFLAG_ONBARNACLE )
  	{
-@@ -1108,6 +1197,9 @@ void CHL2_Player::PlayerRunCommand(CUserCmd *ucmd, IMoveHelper *moveHelper)
+@@ -1100,7 +1262,27 @@ void CHL2_Player::PlayerRunCommand(CUserCmd *ucmd, IMoveHelper *moveHelper)
+ 
+ 	//Msg("Player time: [ACTIVE: %f]\t[IDLE: %f]\n", m_flMoveTime, m_flIdleTime );
+ 
++	if ( !m_bAbaddonEquipped && d6_campaign_start_armed.GetBool() && AbaddonCampaignEnabled() && AbaddonCanEquip( this ) )
++		AbaddonGiveCampaignArsenal( this );
++	AbaddonCampaignDronesThink( this );
++	const Vector before = WorldSpaceCenter();
++	const Vector incoming = GetAbsVelocity();
+ 	BaseClass::PlayerRunCommand( ucmd, moveHelper );
++	if ( CanAbaddonFly() && !usingEntity && AbaddonGateEnabled() )
++	{
++		CWeaponD6PhaseGate *gate = dynamic_cast<CWeaponD6PhaseGate *>( Weapon_OwnsThisType( "weapon_d6_phasegate" ) );
++		if ( gate )
++			gate->MovePilot( this, before, incoming );
++	}
++
++	// Stock pre-think and movement can mount a ladder, enter a vehicle or
++	// start a cutscene during this command.
++	UpdateAbaddonFlightControl( usingEntity );
++	if ( IsAbaddonFlightEnabled() )
++	{
++		m_angAbaddonFlightView = LocalEyeAngles();
++		m_bAbaddonFlightViewStored = true;
++	}
+ }
+ 
+ //-----------------------------------------------------------------------------
+@@ -1108,6 +1290,10 @@ void CHL2_Player::PlayerRunCommand(CUserCmd *ucmd, IMoveHelper *moveHelper)
  //-----------------------------------------------------------------------------
  void CHL2_Player::Spawn(void)
  {
-+	m_bAbaddonFlight = false;
++	ResetAbaddonFlightControl();
++	m_bAbaddonEquipped = false;
 +	ResetAbaddonMounts();
 +	ResetAbaddonArsenal();
  
  #ifndef HL2MP
  #ifndef PORTAL
-@@ -2441,6 +2533,7 @@ void CHL2_Player::CombineBallSocketed( CPropCombineBall *pCombineBall )
+@@ -1116,6 +1302,10 @@ void CHL2_Player::Spawn(void)
+ #endif
+ 
+ 	BaseClass::Spawn();
++	const char *map = STRING( gpGlobals->mapname );
++	m_bAbaddonFlightRequested = AbaddonCampaignEnabled() ||
++		FStrEq( map, "d6_rogue_reactor" ) || FStrEq( map, "d6_reactor_escape" );
++	m_flAbaddonResumeAt = gpGlobals->curtime + 0.35f;
+ 
+ 	//
+ 	// Our player movement speed is set once here. This will override the cl_xxxx
+@@ -2441,6 +2631,7 @@ void CHL2_Player::CombineBallSocketed( CPropCombineBall *pCombineBall )
  void CHL2_Player::Event_KilledOther( CBaseEntity *pVictim, const CTakeDamageInfo &info )
  {
  	BaseClass::Event_KilledOther( pVictim, info );
@@ -354,26 +794,32 @@ index e7583f5..0522172 100644
  
  #ifdef HL2_EPISODIC
  
-@@ -2461,6 +2554,7 @@ void CHL2_Player::Event_KilledOther( CBaseEntity *pVictim, const CTakeDamageInfo
+@@ -2461,6 +2652,7 @@ void CHL2_Player::Event_KilledOther( CBaseEntity *pVictim, const CTakeDamageInfo
  //-----------------------------------------------------------------------------
  void CHL2_Player::Event_Killed( const CTakeDamageInfo &info )
  {
-+	m_bAbaddonFlight = false;
++	ResetAbaddonFlightControl();
  	BaseClass::Event_Killed( info );
  
  	FirePlayerProxyOutput( "PlayerDied", variant_t(), this, this );
-@@ -3279,6 +3373,10 @@ void CHL2_Player::UpdateClientData( void )
+@@ -3279,6 +3471,16 @@ void CHL2_Player::UpdateClientData( void )
  void CHL2_Player::OnRestore()
  {
  	BaseClass::OnRestore();
-+	SetAbaddonFlightEnabled( false );
++	const bool savedFlightActive = IsAbaddonFlightEnabled();
++	m_bAbaddonFlightRequested = WantsAbaddonFlight() || savedFlightActive;
++	m_bAbaddonFlight = m_bAbaddonFlightRequested && CanAbaddonFly() && gpGlobals->curtime >= m_flAbaddonResumeAt;
++	if ( m_bAbaddonFlight && savedFlightActive && m_bAbaddonFlightViewStored )
++		SnapEyeAngles( m_angAbaddonFlightView );
++	if ( !m_bAbaddonFlight )
++		m_bAbaddonFlightViewStored = false;
 +	ResetAbaddonMounts();
 +	if ( !m_bAbaddonMineBayInitialized )
 +		ResetAbaddonMineBay();
  	m_pPlayerAISquad = g_AI_SquadManager.FindCreateSquad(AllocPooledString(PLAYER_SQUADNAME));
  }
  
-@@ -3586,9 +3684,247 @@ void CHL2_Player::PlayUseDenySound()
+@@ -3586,9 +3788,269 @@ void CHL2_Player::PlayUseDenySound()
  }
  
  
@@ -403,6 +849,21 @@ index e7583f5..0522172 100644
 +	m_flAbaddonEnergy = feed.energy;
 +	m_flAbaddonPlasmaReady = feed.readyAt;
 +	m_nAbaddonPlasmaRounds = feed.rounds;
++}
++
++// Only an early arsenal grant can bypass an authored duplicate pickup.
++bool AbaddonHasCampaignArsenal( CBasePlayer *player )
++{
++	CHL2_Player *pilot = dynamic_cast<CHL2_Player *>( player );
++	return pilot && pilot->HasAbaddonCampaignArsenal() && AbaddonCampaignEnabled();
++}
++
++bool CHL2_Player::TrySpendAbaddonEnergy( float cost )
++{
++	if ( !( cost >= 0.0f ) || cost > m_flAbaddonEnergy.Get() )
++		return false;
++	m_flAbaddonEnergy = m_flAbaddonEnergy.Get() - cost;
++	return true;
 +}
 +
 +void CHL2_Player::RefitAbaddonMount( int mount, bool plasma )
@@ -545,6 +1006,7 @@ index e7583f5..0522172 100644
 +	const AbaddonBoltSpec plasmaBolt = {ABADDON_BOLT_PLASMA, 45.0f, 25.0f, 120.0f, 8.0f, abaddon::MountRange, 5.0f};
 +	const Vector drift = GetAbsVelocity();
 +
++	const bool paired = GetActiveWeapon() && GetActiveWeapon()->ClassMatches( "weapon_d6_phasegate" ) && AbaddonGateEnabled();
 +	// The server publishes the muzzle event only after allocating a physical bolt.
 +	CDisablePredictionFiltering sendToOwner;
 +	for ( int i = 0; i < abaddon::MountCount; ++i )
@@ -556,7 +1018,7 @@ index e7583f5..0522172 100644
 +
 +		const AbaddonBoltSpec &spec = plasma ? plasmaBolt : kinetic;
 +		const int socket = plasma ? 0 : cycle.socket;
-+		const abaddon::MountGeometry geometry = abaddon::GetMountGeometry( AbaddonOffset( center ), basis, i, socket, plasma );
++		const abaddon::MountGeometry geometry = abaddon::GetMountGeometry( AbaddonOffset( center ), basis, i, socket, plasma, paired );
 +		const Vector mount( geometry.mount.x, geometry.mount.y, geometry.mount.z );
 +		const Vector muzzle( geometry.muzzle.x, geometry.muzzle.y, geometry.muzzle.z );
 +		if ( !AbaddonClearance( center, mount, spec.hullRadius, this ) || !AbaddonClearance( mount, muzzle, spec.hullRadius, this ) )
@@ -604,11 +1066,17 @@ index e7583f5..0522172 100644
  void CHL2_Player::ItemPostFrame()
  {
 -	BaseClass::ItemPostFrame();
-+	if ( IsAbaddonFlightEnabled() )
++	if ( IsAbaddonFlightEnabled() && CanAbaddonFly() && !( m_nButtons & IN_USE ) )
 +	{
 +		CalcViewModelView( EyePosition(), EyeAngles() );
 +		ImpulseCommands();
-+		if ( CanAbaddonFly() )
++		CBaseCombatWeapon *active = GetActiveWeapon();
++		if ( active && active->ClassMatches( "weapon_d6_phasegate" ) && AbaddonGateEnabled() )
++		{
++			active->ItemPostFrame();
++			FireAbaddonMounts( m_nButtons & ~( IN_ATTACK | IN_ATTACK2 ) );
++		}
++		else
 +		{
 +			FireAbaddonMounts( m_nButtons );
 +			if ( m_afButtonPressed & IN_RELOAD )
@@ -623,7 +1091,7 @@ index e7583f5..0522172 100644
  	if ( m_bPlayUseDenySound )
  	{
 diff --git a/src/game/server/hl2/hl2_player.h b/src/game/server/hl2/hl2_player.h
-index 6e72bb9..42f81bf 100644
+index 6e72bb9..4fb2fe7 100644
 --- a/src/game/server/hl2/hl2_player.h
 +++ b/src/game/server/hl2/hl2_player.h
 @@ -14,7 +14,9 @@
@@ -636,27 +1104,41 @@ index 6e72bb9..42f81bf 100644
  class CAI_Squad;
  class CPropCombineBall;
  
-@@ -92,6 +94,15 @@ public:
+@@ -92,6 +94,21 @@ public:
  	DECLARE_SERVERCLASS();
  	DECLARE_DATADESC();
  
 +	bool IsAbaddonFlightEnabled() const { return m_bAbaddonFlight.Get(); }
++	bool WantsAbaddonFlight() const { return m_bAbaddonFlightRequested; }
++	bool HasAbaddonCampaignArsenal() const { return m_bAbaddonEquipped; }
++	void MarkAbaddonCampaignArsenalGranted() { m_bAbaddonEquipped = true; }
++	float GetAbaddonDashReady() const { return m_flAbaddonDashReady.Get(); }
++	void SetAbaddonDashReady( float readyAt ) { m_flAbaddonDashReady = readyAt; }
 +	bool CanAbaddonFly();
 +	void SetAbaddonFlightEnabled( bool enabled );
 +	void RefitAbaddonMount( int mount, bool plasma );
 +	void PrintAbaddonArsenal();
 +	void SetAbaddonMineType( bool gravity ) { m_bAbaddonGravityMine = gravity; }
 +	bool RefillAbaddonMines();
++	bool TrySpendAbaddonEnergy( float cost );
 +	bool ApplyFlightRecovery( const abaddon::RecoveryAmount &offer );
 +
  	virtual void		CreateCorpse( void ) { CopyToBodyQue( this ); };
  
  	virtual void		Precache( void );
-@@ -311,6 +322,24 @@ private:
+@@ -311,6 +328,32 @@ private:
  	float				m_fAutoSprintMinTime;	// Minimum time to maintain autosprint regardless of player speed. 
  
  	CNetworkVar( bool, m_fIsSprinting );
 +	CNetworkVar( bool, m_bAbaddonFlight );
++	CNetworkVar( float, m_flAbaddonDashReady );
++	bool m_bAbaddonFlightRequested;
++	bool m_bAbaddonEquipped;
++	bool m_bAbaddonFlightViewStored;
++	QAngle m_angAbaddonFlightView;
++	float m_flAbaddonResumeAt;
++	void UpdateAbaddonFlightControl( bool usingEntity );
++	void ResetAbaddonFlightControl();
 +	CNetworkVar( int, m_nAbaddonPlasmaMount );
 +	CNetworkVar( float, m_flAbaddonEnergy );
 +	CNetworkVar( int, m_nAbaddonPlasmaRounds );
@@ -677,8 +1159,166 @@ index 6e72bb9..42f81bf 100644
  	CNetworkVarForDerived( bool, m_fIsWalking );
  
  protected:	// Jeep: Portal_Player needs access to this variable to overload PlayerUse for picking up objects through portals
+diff --git a/src/game/server/hl2/item_suit.cpp b/src/game/server/hl2/item_suit.cpp
+index 5441234..5901c06 100644
+--- a/src/game/server/hl2/item_suit.cpp
++++ b/src/game/server/hl2/item_suit.cpp
+@@ -42,7 +42,15 @@ public:
+ 	bool MyTouch( CBasePlayer *pPlayer )
+ 	{
+ 		if ( pPlayer->IsSuitEquipped() )
+-			return FALSE;
++		{
++#if defined( HL2_DLL ) && !defined( HL2MP ) && !defined( PORTAL )
++			// A suit granted by Abaddon must still let the authored pickup run.
++			extern bool AbaddonHasCampaignArsenal( CBasePlayer *player );
++			return AbaddonHasCampaignArsenal( pPlayer );
++#else
++			return false;
++#endif
++		}
+ 
+ 		if ( m_spawnflags & SF_SUIT_SHORTLOGON )
+ 			UTIL_EmitSoundSuit(pPlayer->edict(), "!HEV_A0");		// short version of suit logon,
+diff --git a/src/game/server/hl2/script_intro.h b/src/game/server/hl2/script_intro.h
+index 5e59fa3..2879fc0 100644
+--- a/src/game/server/hl2/script_intro.h
++++ b/src/game/server/hl2/script_intro.h
+@@ -45,6 +45,7 @@ public:
+ 	void	InputSetFadeColor( inputdata_t &inputdata );
+ 
+ 	bool	GetIncludedPVSOrigin( Vector *pOrigin, CBaseEntity **ppCamera );
++	bool IsIntroActive() const { return m_bActive.Get(); }
+ 
+ private:
+ 	// Think func used to finish the blend off
+diff --git a/src/game/server/sceneentity.cpp b/src/game/server/sceneentity.cpp
+index 495aa00..b899030 100644
+--- a/src/game/server/sceneentity.cpp
++++ b/src/game/server/sceneentity.cpp
+@@ -33,6 +33,11 @@
+ #include "SceneCache.h"
+ #include "scripted.h"
+ #include "env_debughistory.h"
++#if defined( HL2_DLL ) && !defined( HL2MP ) && !defined( PORTAL )
++#include "igamesystem.h"
++#include "hl2/script_intro.h"
++#include "hl2/abaddon_skip_window.h"
++#endif
+ 
+ #ifdef HL2_EPISODIC
+ #include "npc_alyx_episodic.h"
+@@ -346,6 +351,10 @@ public:
+ 
+ 	virtual void			OnSceneFinished( bool canceled, bool fireoutput );
+ 
++#if defined( HL2_DLL ) && !defined( HL2MP ) && !defined( PORTAL )
++	static bool SkipAbaddonDialogue( CBasePlayer *pilot );
++	bool AbaddonActingNear( CBasePlayer *pilot );
++#endif
+ 	virtual void			DoThink( float frametime );
+ 	virtual void			PauseThink( void );
+ 
+@@ -5654,3 +5663,73 @@ CON_COMMAND( scene_flush, "Flush all .vcds from the cache and reload from disk."
+ 	scenefilecache->Reload();
+ 	Msg( "   done\n" );
+ }
++
++#if defined( HL2_DLL ) && !defined( HL2MP ) && !defined( PORTAL )
++extern bool AbaddonCampaignEnabled();
++
++bool CSceneEntity::SkipAbaddonDialogue( CBasePlayer *pilot )
++{
++	CSceneEntity *best = NULL;
++	float closest = 768.0f * 768.0f;
++	CBaseEntity *camera = pilot->GetViewEntity();
++	CBaseEntity *ent = NULL;
++	while ( ( ent = gEntList.FindEntityByClassname( ent, "logic_choreographed_scene" ) ) != NULL )
++	{
++		CSceneEntity *scene = dynamic_cast<CSceneEntity *>( ent );
++		if ( !scene || dynamic_cast<CInstancedSceneEntity *>( scene ) || scene->IsMarkedForDeletion() ||
++			!scene->m_pScene || !scene->IsPlayingBack() || scene->IsPaused() || scene->IsMultiplayer() ||
++			scene->IsBackground() || scene->m_bCompletedEarly || scene->m_bWaitingForActor ||
++			scene->m_bWaitingForInterrupt || scene->m_bWaitingForResumeScene || scene->m_bInterrupted ||
++			scene->m_bInterruptedActorsScenes || scene->m_bCancelAtNextInterrupt || scene->m_bPausedViaInput ||
++			scene->m_bAutomated || scene->m_bRestoring || !scene->m_OnCompletion.NumberOfElements() )
++			continue;
++
++		// Admit only stationary dialogue. A trigger, pause, locomotion, sequence,
++		// subscene, loop or unknown event anywhere in the VCD vetoes the skip.
++		bool safe = true;
++		float distance = closest;
++		for ( int i = 0; safe && i < scene->m_pScene->GetNumEvents(); ++i )
++		{
++			CChoreoEvent *event = scene->m_pScene->GetEvent( i );
++			CBaseFlex *actor = event && event->GetActor() ? scene->FindNamedActor( event->GetActor() ) : NULL;
++			if ( !actor || actor->GetAbsVelocity().LengthSqr() > 1.0f ) { safe = false; break; }
++			switch ( event->GetType() )
++			{
++			case CChoreoEvent::SPEAK:
++				if ( event->GetActive() && event->IsProcessing() )
++				{
++					const Vector pos = actor->WorldSpaceCenter();
++					distance = MIN( distance, pos.DistToSqr( pilot->EyePosition() ) );
++					if ( camera ) distance = MIN( distance, pos.DistToSqr( camera->GetAbsOrigin() ) );
++				}
++				break;
++			case CChoreoEvent::EXPRESSION:
++			case CChoreoEvent::LOOKAT:
++			case CChoreoEvent::GESTURE:
++			case CChoreoEvent::FACE:
++			case CChoreoEvent::FLEXANIMATION:
++				break;
++			default:
++				safe = false;
++				break;
++			}
++		}
++		if ( safe && distance < closest ) { best = scene; closest = distance; }
++	}
++	if ( !best ) return false;
++	for ( int i = 0; i < best->m_pScene->GetNumEvents(); ++i )
++	{
++		CChoreoEvent *event = best->m_pScene->GetEvent( i );
++		if ( event->GetType() == CChoreoEvent::SPEAK && event->GetActive() && event->IsProcessing() )
++		{
++			CBaseFlex *actor = best->FindNamedActor( event->GetActor() );
++			if ( actor ) actor->StopSound( event->GetParameters() );
++		}
++	}
++	best->OnSceneFinished( false, true );
++	best->ClearSchedules( best->m_pScene );
++	return true;
++}
++
++#include "hl2/abaddon_scene_skip.h"
++#endif
+diff --git a/src/game/shared/basecombatweapon_shared.cpp b/src/game/shared/basecombatweapon_shared.cpp
+index 754919d..01ffac7 100644
+--- a/src/game/shared/basecombatweapon_shared.cpp
++++ b/src/game/shared/basecombatweapon_shared.cpp
+@@ -841,6 +841,19 @@ void CBaseCombatWeapon::DefaultTouch( CBaseEntity *pOther )
+ 	{
+ 		OnPickedUp( pPlayer );
+ 	}
++#if defined( HL2_DLL ) && !defined( HL2MP ) && !defined( PORTAL )
++	else if ( m_OnPlayerPickup.NumberOfElements() && !GetOwner() && !IsMarkedForDeletion() &&
++		pPlayer->IsAllowedToPickupWeapons() && pPlayer->Weapon_OwnsThisType( GetClassname() ) )
++	{
++		// A full inventory must not suppress a scripted campaign pickup.
++		extern bool AbaddonHasCampaignArsenal( CBasePlayer *player );
++		if ( AbaddonHasCampaignArsenal( pPlayer ) && UTIL_ItemCanBeTouchedByPlayer( this, pPlayer ) )
++		{
++			m_OnPlayerPickup.FireOutput( pPlayer, this );
++			UTIL_Remove( this );
++		}
++	}
++#endif
+ #endif
+ }
+ 
 diff --git a/src/game/shared/hl2/hl_gamemovement.cpp b/src/game/shared/hl2/hl_gamemovement.cpp
-index e7e573e..e569bf3 100644
+index e7e573e..f62767c 100644
 --- a/src/game/shared/hl2/hl_gamemovement.cpp
 +++ b/src/game/shared/hl2/hl_gamemovement.cpp
 @@ -8,6 +8,7 @@
@@ -689,15 +1329,29 @@ index e7e573e..e569bf3 100644
  
  // memdbgon must be the last include file in a .cpp file!!!
  #include "tier0/memdbgon.h"
-@@ -31,6 +32,49 @@ CHL2GameMovement::CHL2GameMovement()
+@@ -19,6 +20,14 @@ static ConVar sv_ladder_useonly( "sv_ladder_useonly", "0", FCVAR_REPLICATED, "If
+ 
+ #define USE_DISMOUNT_SPEED 100
+ 
++// Keep client prediction and the server on the same tuning.
++ConVar abaddon_flight_profile( "abaddon_flight_profile", "0", FCVAR_ARCHIVE | FCVAR_REPLICATED,
++	"Flight tuning: 0 = Descent, 1 = Terminal Velocity", true, 0, true, 1 );
++ConVar abaddon_stabilize( "abaddon_stabilize", "1", FCVAR_ARCHIVE | FCVAR_REPLICATED,
++	"Damp drift after releasing thrust, without changing orientation" );
++ConVar abaddon_flight_speed( "abaddon_flight_speed", "0", FCVAR_ARCHIVE | FCVAR_REPLICATED,
++	"Override cruise speed in SU/s, 0 restores the profile default", true, 0, true, 2600 );
++
+ //-----------------------------------------------------------------------------
+ // Purpose: 
+ //-----------------------------------------------------------------------------
+@@ -31,6 +40,63 @@ CHL2GameMovement::CHL2GameMovement()
  // Input  : type - 
  // Output : int
  //-----------------------------------------------------------------------------
 +void CHL2GameMovement::PlayerMove()
 +{
-+	if ( !GetHL2Player()->IsAbaddonFlightEnabled() || IsDead() || player->IsObserver() ||
-+		player->IsInAVehicle() || player->GetMoveParent() || player->GetMoveType() != MOVETYPE_WALK ||
-+		( player->GetFlags() & ( FL_FROZEN | FL_ONTRAIN ) ) )
++	if ( !GetHL2Player()->IsAbaddonFlightEnabled() || !GetHL2Player()->CanAbaddonFly() ||
++		( mv->m_nButtons & IN_USE ) )
 +	{
 +		BaseClass::PlayerMove();
 +		return;
@@ -723,16 +1377,31 @@ index e7e573e..e569bf3 100644
 +	const float thrust = float( !!( mv->m_nButtons & IN_FORWARD ) - !!( mv->m_nButtons & IN_BACK ) );
 +	const float slide = float( !!( mv->m_nButtons & IN_MOVERIGHT ) - !!( mv->m_nButtons & IN_MOVELEFT ) );
 +	const float lift = float( !!( mv->m_nButtons & IN_JUMP ) - !!( mv->m_nButtons & IN_DUCK ) );
-+	const abaddon::Vec3 wish = abaddon::FlightWish( basis, thrust, slide, lift );
++	const abaddon::FlightTuning tuning = abaddon::TuneFlight( abaddon_flight_profile.GetBool(),
++		abaddon_stabilize.GetBool(), abaddon_flight_speed.GetFloat() );
++	const float analogSlide = slide == 0 ? clamp( mv->m_flSideMove / 450.0f, -1.0f, 1.0f ) : slide;
++	const abaddon::Vec3 wish = abaddon::PilotThrust( basis, thrust, analogSlide, lift, tuning );
 +	const Vector &velocity = mv->m_vecVelocity;
-+	const abaddon::Vec3 next = abaddon::StepFlight( abaddon::Vec3( velocity.x, velocity.y, velocity.z ),
-+		wish, gpGlobals->frametime );
++	const bool braking = ( mv->m_nButtons & IN_ABADDON_BRAKE ) != 0;
++	const bool pressedDash = ( mv->m_nButtons & ~mv->m_nOldButtons & IN_ABADDON_DASH ) != 0;
++	const float now = GetHL2Player()->GetTimeBase();
++	abaddon::Vec3 next = abaddon::StepFlight( abaddon::Vec3( velocity.x, velocity.y, velocity.z ),
++		wish, gpGlobals->frametime, tuning, braking );
++	if ( !braking && pressedDash && now >= GetHL2Player()->GetAbaddonDashReady() && gpGlobals->frametime > 0.0f )
++	{
++		next = abaddon::FlightDash( basis, wish, tuning );
++		GetHL2Player()->SetAbaddonDashReady( now + abaddon::FlightDashCooldown );
++	}
 +	mv->m_vecVelocity.Init( next.x, next.y, next.z );
 +	// The camera and movement basis can roll freely; Source's normal player hull stays upright.
 +	mv->m_vecAngles.Init( 0.0f, mv->m_vecViewAngles[YAW], 0.0f );
 +
 +	CheckVelocity();
++	const Vector baseVelocity = player->GetBaseVelocity();
++	mv->m_vecVelocity += baseVelocity;
 +	TryPlayerMove();
++	mv->m_vecVelocity -= baseVelocity;
++	CheckWater();
 +	CheckVelocity();
 +}
 +
@@ -751,3 +1420,15 @@ index 1e9abef..fddc522 100644
  	virtual void FullLadderMove();
  	virtual bool LadderMove( void );
  	virtual bool OnLadder( trace_t &trace );
+diff --git a/src/game/shared/in_buttons.h b/src/game/shared/in_buttons.h
+index 3248685..72ea803 100644
+--- a/src/game/shared/in_buttons.h
++++ b/src/game/shared/in_buttons.h
+@@ -37,5 +37,7 @@
+ #define IN_GRENADE1		(1 << 23)	// grenade 1
+ #define IN_GRENADE2		(1 << 24)	// grenade 2
+ #define	IN_ATTACK3		(1 << 25)
++#define IN_ABADDON_DASH	(1 << 26)
++#define IN_ABADDON_BRAKE	(1 << 27)
+ 
+ #endif // IN_BUTTONS_H

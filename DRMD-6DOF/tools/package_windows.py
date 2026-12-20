@@ -5,7 +5,7 @@ import hashlib
 import io
 import json
 import os
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 import shutil
 import struct
 import subprocess
@@ -25,7 +25,7 @@ def sha256(path):
     return h.hexdigest()
 
 
-def prebuilt_launcher_version(go, executable):
+def prebuilt_launcher_version(go, executable, revision=None):
     data = executable.read_bytes()
     try:
         pe = struct.unpack_from("<I", data, 0x3c)[0]
@@ -50,6 +50,8 @@ def prebuilt_launcher_version(go, executable):
     if (not version.startswith("go") or packages != {"abaddon/launcher"}
             or settings.get("GOOS") != "windows" or settings.get("GOARCH") != "amd64"):
         raise ValueError("Expected Go build metadata for abaddon/launcher on windows/amd64.")
+    if revision and (settings.get("vcs.revision"), settings.get("vcs.modified")) != (revision, "false"):
+        raise ValueError("The campaign launcher must be built from the same clean Git revision as the native modules.")
     return f"go version {version} windows/amd64"
 
 
@@ -73,6 +75,100 @@ def read_native_archive(path):
     return content
 
 
+def read_campaign_archive(path, revision):
+    root = "abaddon_campaign"
+    modules = {"bin/client.dll", "bin/server.dll"}
+    required = modules | {
+        "gameinfo.txt", "LICENSE", "thirdpartylegalnotices.txt",
+        "scripts/abaddon_hudlayout.res", "resource/abaddon_native_english.txt",
+        "resource/abaddon_native_russian.txt", "materials/vgui/abaddon_rear_view.vmt",
+        "maps/d6_rogue_reactor.bsp", "maps/d6_reactor_escape.bsp", "scripts/weapon_d6_phasegate.txt",
+    }
+    data_dirs = {"cfg", "maps", "materials", "models", "particles", "resource", "scripts", "sound"}
+    payload = {}
+    seen = set()
+    with zipfile.ZipFile(path) as archive:
+        info = json.loads(archive.read("BUILD_INFO.json").decode("utf-8-sig"))
+        if (info["revision"], info["platform"]) != (revision, "windows-i386"):
+            raise ValueError("The campaign artifact must contain the Win32 build for the current Git revision.")
+        for item in archive.infolist():
+            if item.is_dir() or item.filename == "BUILD_INFO.json":
+                continue
+            entry = PurePosixPath(item.filename)
+            if entry.as_posix() != item.filename or entry.parts[0] != root or len(entry.parts) < 2:
+                raise ValueError(f"Unexpected campaign artifact entry {item.filename}")
+            name = PurePosixPath(*entry.parts[1:])
+            relative = name.as_posix()
+            if (".." in entry.parts or any(char in relative for char in "\\:*?\"<>|")
+                    or any(segment.rstrip(". ") != segment for segment in name.parts)
+                    or relative.casefold() in seen or (item.external_attr >> 28) == 10):
+                raise ValueError(f"Unsupported campaign artifact path {relative}")
+            if relative not in required and (name.parts[0] not in data_dirs
+                    or name.suffix.casefold() in {".exe", ".dll", ".vpk", ".bat", ".cmd", ".ps1"}
+                    or name.name.casefold() == "steam_appid.txt"):
+                raise ValueError(f"Unrecognized campaign file {relative}")
+            seen.add(relative.casefold())
+            payload[relative] = archive.read(item)
+    if not required <= payload.keys():
+        raise ValueError(f"Campaign artifact is missing: {', '.join(sorted(required - payload.keys()))}")
+    for module, marker in (("bin/client.dll", b"m_bAbaddonFlight"), ("bin/server.dll", b"abaddon_flight")):
+        image = payload[module]
+        offset = struct.unpack_from("<I", image, 0x3C)[0]
+        machine = struct.unpack_from("<H", image, offset + 4)[0]
+        flags, magic = struct.unpack_from("<HH", image, offset + 22)
+        if (image[:2] != b"MZ" or image[offset:offset+4] != b"PE\0\0"
+                or machine != 0x14C or not flags & 0x2000 or magic != 0x10B
+                or b"CreateInterface\0" not in image or marker+b"\0" not in image):
+            raise ValueError(f"Campaign artifact has an invalid Win32 module: {module}")
+    return payload, info
+
+
+def package_campaign(args, repo, revision):
+    payload, build = read_campaign_archive(args.campaign_archive, revision)
+    payload["cfg/abaddon_campaign_controls.cfg"] = (
+        repo / "DRMD-6DOF/launcher/abaddon_campaign_controls.cfg"
+    ).read_bytes()
+    project = "raylight-abaddon-hl2-campaign"
+    directory = "Half-Life-Abaddon-HL2-Campaign"
+    mod = "abaddon_campaign"
+    name = directory + "-Windows.zip"
+    if args.launcher_exe is None:
+        raise ValueError("The campaign package requires --launcher-exe from the same clean Git revision.")
+    go_version = prebuilt_launcher_version(args.go, args.launcher_exe, revision)
+    manifest = {"schema": 1, "project": project, "revision": revision, "channel": "hl2-native-campaign",
+                "payload_root": mod, "files": [
+                    {"path": path, "sha256": hashlib.sha256(data).hexdigest(), "size": len(data)}
+                    for path, data in sorted(payload.items())
+                ]}
+    payload_info = {"revision": revision, "launcher_platform": "windows/amd64",
+                    "launcher_go": go_version, "native_build": build,
+                    "native_artifact_sha256": sha256(args.campaign_archive)}
+    files = {f"{mod}/{path}": data for path, data in payload.items()}
+    files["AbaddonLauncher.exe"] = args.launcher_exe.read_bytes()
+    files["GO_LICENSE.txt"] = (Path(run(args.go, "env", "GOROOT")) / "LICENSE").read_bytes()
+    files["Start HL2 Campaign.cmd"] = b'@echo off\r\nstart "" "%~dp0AbaddonLauncher.exe" --profile campaign\r\n'
+    files["START_HERE_RU.md"] = (repo / "DRMD-6DOF/launcher/CAMPAIGN_RU.md").read_bytes()
+    files["abaddon-build.json"] = (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode()
+    files["BUILD_INFO.json"] = (json.dumps(payload_info, ensure_ascii=False, indent=2) + "\n").encode()
+    files["SHA256SUMS"] = "".join(f"{hashlib.sha256(data).hexdigest()}  {path}\n"
+                                 for path, data in sorted(files.items())).encode()
+    with tempfile.NamedTemporaryFile(dir=args.out, prefix=".abaddon-campaign-", delete=False) as staging:
+        temporary = Path(staging.name)
+    try:
+        with zipfile.ZipFile(temporary, "w", zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
+            for path, data in sorted(files.items()):
+                item = zipfile.ZipInfo(f"{directory}/{path}")
+                item.external_attr = 0o100644 << 16
+                archive.writestr(item, data, compress_type=zipfile.ZIP_DEFLATED, compresslevel=6)
+        temporary.replace(args.out / name)
+    finally:
+        temporary.unlink(missing_ok=True)
+    digest = sha256(args.out / name)
+    (args.out / (name + ".sha256")).write_text(f"{digest}  {name}\n", encoding="ascii")
+    print(json.dumps({"revision": revision, "archive": str((args.out / name).resolve()),
+                      "sha256": digest, "payload_files": len(payload)}, indent=2))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--go", default="go")
@@ -81,13 +177,21 @@ def main():
                         help="Package the launcher, installable content and native lab source without authoring assets")
     parser.add_argument("--launcher-exe", type=Path, help="Use a prebuilt Windows x64 GUI Abaddon launcher")
     parser.add_argument("--native-archive", type=Path, help="Include the built Win32 Flight Lab ZIP in the full archive")
+    parser.add_argument("--campaign-archive", type=Path, help="Build a separate HL2 Campaign ZIP from the native Win32 CI artifact")
     args = parser.parse_args()
-    if args.runtime_only and args.native_archive:
-        parser.error("--native-archive requires the full archive")
+    if args.campaign_archive and (args.native_archive or args.runtime_only):
+        parser.error("--campaign-archive produces its own package")
     repo = Path(__file__).resolve().parents[2]
     if run("git", "status", "--porcelain", "--untracked-files=normal", cwd=repo):
         raise SystemExit("Commit all source changes before packaging a pinned build.")
     revision = run("git", "rev-parse", "HEAD", cwd=repo)
+    if args.campaign_archive:
+        args.out.mkdir(parents=True, exist_ok=True)
+        try:
+            package_campaign(args, repo, revision)
+        except (OSError, KeyError, ValueError, struct.error, zipfile.BadZipFile) as error:
+            parser.error(str(error))
+        return
     tree = subprocess.check_output(("git", "ls-tree", "-rz", "--full-tree", revision), cwd=repo)
     tracked = []
     for entry in tree.split(b"\0"):
@@ -157,9 +261,22 @@ def main():
             manifest_bytes = (json.dumps(manifest, ensure_ascii=False, indent=2) + "\n").encode()
             add("abaddon-build.json", manifest_bytes)
             if native_content is not None:
-                name = args.native_archive.name
-                provenance["native_windows_game_dlls"] = "included-as-native-archive"
-                provenance["native_archive"] = {"name": name, "sha256": add(name, native_content)}
+                if args.runtime_only:
+                    with zipfile.ZipFile(io.BytesIO(native_content)) as native:
+                        for entry in native.infolist():
+                            if entry.is_dir() or not entry.filename.startswith("abaddon_native/"):
+                                continue
+                            parts = entry.filename.split("/")
+                            if any(part in ("", ".", "..") for part in parts) or "\\" in entry.filename or ":" in entry.filename:
+                                raise ValueError(f"Unsafe native archive path: {entry.filename}")
+                            add(entry.filename, native.read(entry))
+                    provenance["native_windows_game_dlls"] = "abaddon_native/bin"
+                    provenance["hl2-native"] = "campaign-and-flight-lab"
+                    provenance["native_archive_sha256"] = hashlib.sha256(native_content).hexdigest()
+                else:
+                    name = args.native_archive.name
+                    provenance["native_windows_game_dlls"] = "included-as-native-archive"
+                    provenance["native_archive"] = {"name": name, "sha256": add(name, native_content)}
             add("BUILD_INFO.json", (json.dumps(provenance, ensure_ascii=False, indent=2) + "\n").encode())
             add(executable.name, executable.read_bytes())
             go_license = Path(run(args.go, "env", "GOROOT", env=env)) / "LICENSE"

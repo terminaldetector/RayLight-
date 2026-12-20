@@ -13,16 +13,24 @@ import (
 
 func nativeTestDLL(t *testing.T, path string, machine uint16, marker string) {
 	t.Helper()
+	nativeTestPE(t, path, machine, pe.IMAGE_FILE_DLL, marker)
+}
+
+func nativeTestPE(t *testing.T, path string, machine, characteristics uint16, marker string) {
+	t.Helper()
 	var file bytes.Buffer
 	dos := make([]byte, 0x80)
 	copy(dos, "MZ")
 	binary.LittleEndian.PutUint32(dos[0x3c:], uint32(len(dos)))
 	file.Write(dos)
 	file.WriteString("PE\x00\x00")
-	optional := pe.OptionalHeader32{Magic: 0x10b, NumberOfRvaAndSizes: 16}
+	var optional any = pe.OptionalHeader32{Magic: 0x10b, NumberOfRvaAndSizes: 16}
+	if machine == pe.IMAGE_FILE_MACHINE_AMD64 {
+		optional = pe.OptionalHeader64{Magic: 0x20b, NumberOfRvaAndSizes: 16, Subsystem: pe.IMAGE_SUBSYSTEM_WINDOWS_GUI}
+	}
 	head := pe.FileHeader{
 		Machine: machine, NumberOfSections: 1, SizeOfOptionalHeader: uint16(binary.Size(optional)),
-		Characteristics: pe.IMAGE_FILE_DLL,
+		Characteristics: characteristics,
 	}
 	section := pe.SectionHeader32{
 		SizeOfRawData:    uint32(len(marker) + 1),
@@ -99,6 +107,48 @@ func TestNativeFlightLabLaunchUsesOnlyRealWin32ModAndMap(t *testing.T) {
 	}
 	if cfg := get(t, filepath.Join(mod, "cfg", configName)); !strings.Contains(cfg, "r_flashlightdepthres 2048") {
 		t.Fatalf("native graphics config missing: %s", cfg)
+	}
+}
+
+func TestCampaignLaunch(t *testing.T) {
+	steam := t.TempDir()
+	apps := filepath.Join(steam, "steamapps")
+	put(t, filepath.Join(steam, "steam.exe"), "Steam fixture")
+	sdk := gameAt(t, filepath.Join(apps, "common", "SDK"), TargetHL2Native)
+	sdk.SteamRoot = steam
+	put(t, filepath.Join(apps, "appmanifest_243730.acf"), `"AppState" { "appid" "243730" "installdir" "SDK" }`)
+	mod := filepath.Join(apps, "sourcemods", "abaddon_native")
+	put(t, filepath.Join(mod, "gameinfo.txt"), `"GameInfo" { "FileSystem" { "SteamAppId" "243730" } }`)
+	nativeTestDLL(t, filepath.Join(mod, "bin", "client.dll"), pe.IMAGE_FILE_MACHINE_I386, "m_bAbaddonFlight")
+	server := filepath.Join(mod, "bin", "server.dll")
+	nativeTestDLL(t, server, pe.IMAGE_FILE_MACHINE_I386, "abaddon_flight")
+	bsp := "VBSP\x14\x00\x00\x00" + strings.Repeat("\x00", 64*16+4)
+	put(t, filepath.Join(mod, "maps", nativeLabMap+".bsp"), bsp)
+	opts := LaunchOptions{Map: "d1_trainstation_01"}
+	if _, _, err := ConfigureLaunch(sdk, opts); err == nil || !strings.Contains(err.Error(), "abaddon_native") {
+		t.Fatalf("accepted old Flight Lab module: %v", err)
+	}
+	nativeTestDLL(t, server, pe.IMAGE_FILE_MACHINE_I386, "abaddon_flight\x00d6_campaign_enabled")
+	if _, _, err := ConfigureLaunch(sdk, opts); err == nil || !strings.Contains(err.Error(), opts.Map) {
+		t.Fatalf("did not detect absent retail map: %v", err)
+	}
+	hl2 := gameAt(t, filepath.Join(apps, "common", "Half-Life 2"), TargetHL2)
+	put(t, filepath.Join(apps, "appmanifest_220.acf"), `"AppState" { "appid" "220" "installdir" "Half-Life 2" }`)
+	put(t, filepath.Join(hl2.GameDir, "maps", opts.Map+".bsp"), bsp)
+	exe, args, err := ConfigureLaunch(sdk, opts)
+	want := []string{"-applaunch", "243730", "-game", mod, "-insert_search_path", mod + "," + hl2.GameDir, "-novid", "-fullscreen", "+map", opts.Map}
+	if err != nil || exe != filepath.Join(steam, "steam.exe") || !reflect.DeepEqual(args, want) {
+		t.Fatalf("wrong campaign launch: %q %q (%v)", exe, args, err)
+	}
+	if targetAllowsMap(TargetHL2, opts.Map) || targetAllowsMap(TargetHL2Native, "d1_trainstation_01;quit") {
+		t.Fatal("campaign target or map allow-list bypassed")
+	}
+	gmod := gameAt(t, filepath.Join(apps, "common", "GarrysMod"), TargetGMod)
+	put(t, filepath.Join(installationDestination(gmod), "lua", "autorun", "d6_hl2_campaign.lua"), "-- test")
+	_, args, err = ConfigureLaunch(gmod, opts)
+	want = []string{"-game", "garrysmod", "-novid", "-fullscreen", "+gamemode", "sandbox", "+map", opts.Map}
+	if err != nil || !reflect.DeepEqual(args, want) {
+		t.Fatalf("wrong Sandbox start: %q (%v)", args, err)
 	}
 }
 

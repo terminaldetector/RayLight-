@@ -41,7 +41,8 @@ var (
 	busy                       bool
 	smokeUI                    bool
 	workResult                 string
-	workErr                    error
+	workUpdate                 string
+	campaignUpdateRoot         string
 	resultMu                   sync.Mutex
 )
 
@@ -67,6 +68,8 @@ const (
 	idRollback     = 204
 	idOpen         = 205
 	idDiagnostics  = 206
+	idUpdate       = 207
+	idRelease      = 208
 	wmFinished     = 0x8001
 )
 
@@ -151,6 +154,8 @@ func selectedTarget() Target {
 		return TargetHL2
 	case 2:
 		return TargetHL2Native
+	case 3:
+		return TargetHL2Campaign
 	}
 	return TargetGMod
 }
@@ -182,6 +187,9 @@ func rememberTarget() {
 	case TargetHL2Native:
 		prefs.SDKPath = textOf(controls[idPath])
 		prefs.NativeModPath = textOf(controls[idNativePath])
+	case TargetHL2Campaign:
+		prefs.CampaignPath = textOf(controls[idPath])
+		prefs.CampaignMod = textOf(controls[idNativePath])
 	default:
 		prefs.GModPath = textOf(controls[idPath])
 	}
@@ -195,12 +203,25 @@ func rememberTarget() {
 
 func setTargetControls() {
 	native := prefs.Target == TargetHL2Native
+	campaign := prefs.Target == TargetHL2Campaign
 	showNative, showMaterial, install := uintptr(0), uintptr(5), uintptr(1)
+	if native || campaign {
+		showNative, showMaterial = 5, 0
+	}
 	if native {
-		showNative, showMaterial, install = 5, 0, 0
+		install = 0
 	}
 	showWindow := user32.NewProc("ShowWindow")
 	showWindow.Call(controls[idMaterial], showMaterial)
+	var showUpdate, showRelease uintptr
+	if campaign {
+		showUpdate = 5
+		if campaignUpdateRoot != "" {
+			showRelease = 5
+		}
+	}
+	showWindow.Call(controls[idUpdate], showUpdate)
+	showWindow.Call(controls[idRelease], showRelease)
 	for _, id := range []int{idNativeLabel, idNativePath, idBrowseNative} {
 		showWindow.Call(controls[id], showNative)
 	}
@@ -222,10 +243,10 @@ func refreshNativeAvailability() {
 		_, err = validateNativeLaunch(i)
 	}
 	var enabled uintptr
-	statusLine := "Экспериментальный Flight Lab. Требуются Steam SDK Base 2013 SP и Win32-мод. См. «Диагностика»."
+	statusLine := "Требуются SDK Base 2013 SP и мод abaddon_native. Подробности в «Диагностике»."
 	if err == nil {
 		enabled = 1
-		statusLine = "Экспериментальный Flight Lab. SDK, модули Win32 и карта полигона найдены."
+		statusLine = "Мод найден. Для кампании установите Half-Life 2 в Steam и выберите главу в списке «Старт»."
 	}
 	user32.NewProc("EnableWindow").Call(controls[idRun], enabled)
 	setText(controls[idModeInfo], statusLine)
@@ -235,7 +256,7 @@ func chooseTarget() {
 	prefs.Target = t
 	send(controls[idPath], 0x014B, 0, 0)
 	for _, i := range detected {
-		if i.Target == t {
+		if i.Target == t || (t == TargetHL2Campaign && i.Target == TargetHL2) {
 			send(controls[idPath], 0x0143, 0, uintptr(unsafe.Pointer(wide(i.Root))))
 		}
 	}
@@ -244,6 +265,11 @@ func chooseTarget() {
 		path = prefs.HL2Path
 	} else if t == TargetHL2Native {
 		path = prefs.SDKPath
+	} else if t == TargetHL2Campaign {
+		path = prefs.CampaignPath
+		if path == "" {
+			path = prefs.HL2Path
+		}
 	}
 	if path != "" {
 		setText(controls[idPath], path)
@@ -251,6 +277,17 @@ func chooseTarget() {
 		setChoice(idPath, 0)
 	}
 	modPath := prefs.NativeModPath
+	if t == TargetHL2Campaign {
+		modPath = prefs.CampaignMod
+	}
+	// The portable campaign ships both DLLs next to this launcher. Preserve
+	// an explicitly selected, compatible mod when switching between profiles.
+	if t == TargetHL2Native && !nativeSourceModule(filepath.Join(modPath, "bin", "server.dll"), "d6_campaign_enabled") {
+		bundled := filepath.Join(bundleRoot, "abaddon_native")
+		if regularFile(filepath.Join(bundled, "gameinfo.txt")) == nil {
+			modPath = bundled
+		}
+	}
 	if t == TargetHL2Native && modPath == "" {
 		for _, i := range detected {
 			if i.Target == t && strings.EqualFold(i.Root, textOf(controls[idPath])) {
@@ -276,6 +313,8 @@ func chooseTarget() {
 	info := "GMod: 6DOF, оружие, мины и 3 саппорта Granada. Запуск через установленный клиент."
 	if t == TargetHL2 {
 		info = "HL2 · content-only: просмотр карт и моделей через клиент Half-Life 2."
+	} else if t == TargetHL2Campaign {
+		info = "hl2.exe (Win32) · F4 — главы HL2 и обоих эпизодов · V — полёт · F6 — бой · P — фазовая пушка"
 	}
 	setText(controls[idModeInfo], info)
 	setTargetControls()
@@ -296,6 +335,9 @@ func browse(id int) {
 	label := "Выберите папку GarrysMod или Half-Life 2"
 	if id == idBrowseNative {
 		field, label = idNativePath, "Выберите папку мода abaddon_native"
+		if selectedTarget() == TargetHL2Campaign {
+			label = "Выберите папку для установки abaddon_campaign"
+		}
 	} else if selectedTarget() == TargetHL2Native {
 		label = "Выберите папку Source SDK Base 2013 Singleplayer"
 	}
@@ -365,7 +407,7 @@ func resolveInstallation() (Installation, error) {
 			break
 		}
 	}
-	if i.Target == TargetHL2Native {
+	if i.Target == TargetHL2Native || i.Target == TargetHL2Campaign {
 		i.NativeRoot = strings.TrimSpace(textOf(controls[idNativePath]))
 	}
 	// A manually selected copy must not silently launch a different Steam copy.
@@ -391,10 +433,20 @@ func action(id int) {
 	if busy {
 		return
 	}
+	if id == idRelease {
+		if selectedTarget() == TargetHL2Campaign && campaignUpdateRoot != "" {
+			shell32.NewProc("ShellExecuteW").Call(mainWindow, uintptr(unsafe.Pointer(wide("open"))), uintptr(unsafe.Pointer(wide(campaignUpdateRoot))), 0, 0, 1)
+		}
+		return
+	}
+	source := bundleRoot
+	if selectedTarget() == TargetHL2Campaign && campaignUpdateRoot != "" {
+		source = campaignUpdateRoot
+	}
 	preferenceErr := savePreferences()
 	i, e := resolveInstallation()
 	if id == idDiagnostics {
-		m, err := LoadManifest(bundleRoot)
+		m, err := LoadManifest(source)
 		msg := fmt.Sprintf("Цель: %s\nСборка: %s\nМатериалы: штатные Source; полноценный PBR отсутствует.\nГрафический клиент игры: здесь не проверен.", selectedTarget(), buildRevision)
 		if e != nil {
 			msg += "\nУстановка: " + e.Error()
@@ -405,6 +457,21 @@ func action(id int) {
 					msg += "\nFlight Lab: " + nativeErr.Error()
 				} else {
 					msg += "\nFlight Lab: модули Win32 и карта найдены в " + modRoot
+				}
+			}
+			if i.Target == TargetHL2Campaign {
+				msg += "\n" + describeCampaignBase(i)
+				if baseErr := validateCampaignBase(i); baseErr != nil {
+					msg += "\n" + baseErr.Error()
+				}
+				if dir, dirErr := campaignInstallPath(i); dirErr != nil {
+					msg += "\n" + dirErr.Error()
+				} else {
+					msg += "\nПапка кампании: " + dir
+					if modErr := validateCampaignMod(dir); modErr != nil {
+						msg += "\n" + modErr.Error()
+					}
+					msg += "\nЖурнал движка с включённой консолью: " + filepath.Join(dir, "console.log")
 				}
 			}
 		}
@@ -425,7 +492,16 @@ func action(id int) {
 		return
 	}
 	if id == idOpen {
-		shell32.NewProc("ShellExecuteW").Call(mainWindow, uintptr(unsafe.Pointer(wide("open"))), uintptr(unsafe.Pointer(wide(i.GameDir))), 0, 0, 1)
+		folder := i.GameDir
+		if i.Target == TargetHL2Campaign {
+			folder = i.Root
+			if dir, err := campaignInstallPath(i); err == nil {
+				if info, err := os.Stat(dir); err == nil && info.IsDir() {
+					folder = dir
+				}
+			}
+		}
+		shell32.NewProc("ShellExecuteW").Call(mainWindow, uintptr(unsafe.Pointer(wide("open"))), uintptr(unsafe.Pointer(wide(folder))), 0, 0, 1)
 		return
 	}
 	if activeGame() {
@@ -440,14 +516,20 @@ func action(id int) {
 	}
 	o := selectedOptions()
 	setBusy(true)
-	status("Проверка пакета и выбранной установки…")
+	if id == idUpdate {
+		status("Проверка выпусков Abaddon на GitHub, включая бета-версии. Новая сборка будет установлена после проверки SHA-256.")
+	} else {
+		status("Проверка пакета и выбранной установки…")
+	}
 	go func() {
-		var msg string
+		var msg, updated string
 		var err error
 		switch id {
+		case idUpdate:
+			msg, updated, err = updateCampaign(updateClient(), i, filepath.Join(prefsDir(), "updates"), activeGame)
 		case idInstall, idInstallRun:
 			var dest string
-			dest, err = InstallBundle(bundleRoot, i)
+			dest, err = InstallBundle(source, i)
 			if err == nil {
 				msg = "Установлено: " + dest
 			}
@@ -482,7 +564,7 @@ func action(id int) {
 		}
 		logResult(msg)
 		resultMu.Lock()
-		workResult, workErr = msg, err
+		workResult, workUpdate = msg, updated
 		resultMu.Unlock()
 		user32.NewProc("PostMessageW").Call(mainWindow, wmFinished, 0, 0)
 	}()
@@ -508,13 +590,16 @@ func wndProc(hwnd uintptr, msg uint32, w, l uintptr) uintptr {
 			case idBrowse, idBrowseNative:
 				browse(id)
 				refreshNativeAvailability()
-			case idInstallRun, idInstall, idRun, idRollback, idOpen, idDiagnostics:
+			case idInstallRun, idInstall, idRun, idRollback, idOpen, idDiagnostics, idUpdate, idRelease:
 				action(id)
 			}
 		}
 	case wmFinished:
 		resultMu.Lock()
 		s := workResult
+		if workUpdate != "" {
+			campaignUpdateRoot = workUpdate
+		}
 		resultMu.Unlock()
 		setBusy(false)
 		status(s)
@@ -526,7 +611,7 @@ func wndProc(hwnd uintptr, msg uint32, w, l uintptr) uintptr {
 		}
 	case 0x0010: // WM_CLOSE
 		if busy {
-			status("Дождитесь завершения установки или отката.")
+			status("Дождитесь завершения операции.")
 			return 0
 		}
 		if err := savePreferences(); err != nil {
@@ -574,10 +659,12 @@ func buildUI() error {
 	height := int32(-float64(15) * uiScale)
 	font, _, _ = gdi32.NewProc("CreateFontW").Call(uintptr(height), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, uintptr(unsafe.Pointer(wide("Segoe UI"))))
 	defer gdi32.NewProc("DeleteObject").Call(font)
-	label("HALF-LIFE: ABADDON", 20, 16, 750, 26)
-	label("Локальная установка и запуск · "+buildRevision, 20, 45, 750, 24)
+	label("HALF-LIFE: ABADDON", 20, 16, 345, 26)
+	label("Лаунчер · "+buildRevision, 20, 45, 345, 24)
+	control("BUTTON", "Папка выпуска", idRelease, 380, 25, 165, 33, 0x00010000)
+	control("BUTTON", "Обновить из GitHub", idUpdate, 555, 25, 205, 33, 0x00010000)
 	label("Клиент", 20, 84, 120, 24)
-	combo(idTarget, 145, 80, 425, []string{"Garry’s Mod — игровая сборка", "Half-Life 2 — карты и модели", "HL2 · Flight Lab (эксперимент)"}, false)
+	combo(idTarget, 145, 80, 425, []string{"Garry’s Mod — игровая сборка", "Half-Life 2 — карты и модели", "HL2 · Кампания и Flight Lab (SDK)", "Кампания HL2 — локальный hl2.exe"}, false)
 	control("BUTTON", "Найти игры", idDetect, 585, 79, 175, 29, 0x00010000)
 	control("STATIC", "", idModeInfo, 20, 116, 740, 34, 0)
 	label("Папка игры", 20, 160, 120, 24)
@@ -607,15 +694,17 @@ func buildUI() error {
 		setChoice(idTarget, 1)
 	case TargetHL2Native:
 		setChoice(idTarget, 2)
+	case TargetHL2Campaign:
+		setChoice(idTarget, 3)
 	}
 	detect()
 	if smokeUI {
-		for _, id := range []int{idTarget, idPath, idNativePath, idBrowseNative, idMap, idGraphics, idResolution, idStatus, idInstallRun, idRollback} {
+		for _, id := range []int{idTarget, idPath, idNativePath, idBrowseNative, idMap, idGraphics, idResolution, idStatus, idInstallRun, idRollback, idUpdate, idRelease} {
 			if controls[id] == 0 {
 				return fmt.Errorf("missing control %d", id)
 			}
 		}
-		for index, target := range []Target{TargetGMod, TargetHL2, TargetHL2Native} {
+		for index, target := range []Target{TargetGMod, TargetHL2, TargetHL2Native, TargetHL2Campaign} {
 			setChoice(idTarget, index)
 			chooseTarget()
 			if selectedTarget() != target || choice(idGraphics) < 0 || choice(idMap) < 0 {
@@ -728,9 +817,13 @@ func main() {
 		os.Exit(1)
 	}
 	bundleRoot = filepath.Dir(executable)
-	for _, arg := range os.Args[1:] {
+	campaignProfile := false
+	for index, arg := range os.Args[1:] {
 		if arg == "--smoke-ui" {
 			smokeUI = true
+		}
+		if arg == "--profile" && index+2 < len(os.Args) && os.Args[index+2] == "campaign" {
+			campaignProfile = true
 		}
 	}
 	if !smokeUI {
@@ -755,8 +848,12 @@ func main() {
 	}
 	if m, err := LoadManifest(bundleRoot); err == nil {
 		buildRevision = m.Revision[:12]
+		campaignProfile = campaignProfile || campaignPackage(m)
 	}
 	loadPreferences()
+	if campaignProfile {
+		prefs.Target = TargetHL2Campaign
+	}
 	if e = buildUI(); e != nil {
 		logResult(e.Error())
 		if !smokeUI {

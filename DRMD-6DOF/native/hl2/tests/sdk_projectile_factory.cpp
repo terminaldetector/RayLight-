@@ -23,8 +23,14 @@ int main( int argc, char **argv )
 	if ( !tools || status != 0 )
 		return 3;
 	IEntityFactoryDictionary *dictionary = tools->GetEntityFactoryDictionary();
-	const char *const classes[] = {"abaddon_flight_bolt", "abaddon_flight_mine", "abaddon_mine_supply",
-		"abaddon_energy_cloud", "abaddon_charge_station"};
+	const char *const classes[] = {
+		"abaddon_flight_bolt", "abaddon_flight_mine", "abaddon_mine_supply",
+		"abaddon_energy_cloud", "abaddon_charge_station", "weapon_d6_phasegate",
+		"npc_abaddon_drone", "abaddon_drone_director", "abaddon_support",
+		"npc_abaddon_interceptor", "npc_abaddon_enforcer", "npc_abaddon_arc_elite",
+		"abaddon_hopper", "abaddon_spider_compact", "abaddon_spider_heavy",
+		"abaddon_reactor_core", "abaddon_reactor_coolant"
+	};
 	for ( int i = 0; i < ARRAYSIZE( classes ); ++i )
 	{
 		if ( !dictionary || !dictionary->FindFactory( classes[i] ) )

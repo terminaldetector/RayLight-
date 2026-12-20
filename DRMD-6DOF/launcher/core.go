@@ -20,9 +20,10 @@ import (
 type Target string
 
 const (
-	TargetGMod      Target = "gmod"
-	TargetHL2       Target = "hl2-content"
-	TargetHL2Native Target = "hl2-native"
+	TargetGMod        Target = "gmod"
+	TargetHL2         Target = "hl2-content"
+	TargetHL2Native   Target = "hl2-native"
+	TargetHL2Campaign Target = "hl2-campaign"
 )
 
 type Installation struct {
@@ -144,8 +145,14 @@ func regularFile(name string) error {
 // ValidateInstallation accepts the install root, game directory, or an actual
 // executable, including Garry's Mod's bin/win64/gmod.exe.
 func ValidateInstallation(selected string, target Target) (Installation, error) {
-	if target != TargetGMod && target != TargetHL2 && target != TargetHL2Native {
+	if target != TargetGMod && target != TargetHL2 && target != TargetHL2Native && target != TargetHL2Campaign {
 		return Installation{}, fmt.Errorf("unknown target %q", target)
+	}
+	if target == TargetHL2Campaign {
+		selected = strings.TrimSpace(selected)
+		if len(selected) >= 2 && selected[0] == '"' && selected[len(selected)-1] == '"' {
+			selected = selected[1 : len(selected)-1]
+		}
 	}
 	if strings.TrimSpace(selected) == "" {
 		return Installation{}, errors.New("select an existing game installation")
@@ -162,12 +169,19 @@ func ValidateInstallation(selected string, target Target) (Installation, error) 
 	if err != nil {
 		return Installation{}, err
 	}
+	var selectedExecutable string
 	if !info.IsDir() {
+		if target == TargetHL2Campaign {
+			if !strings.EqualFold(filepath.Base(abs), "hl2.exe") {
+				return Installation{}, fmt.Errorf("Кампания HL2: выберите hl2.exe или его папку: %s", selected)
+			}
+			selectedExecutable = abs
+		}
 		abs = filepath.Dir(abs)
 	}
 	game := "garrysmod"
 	exes := []string{"bin/win64/gmod.exe", "gmod.exe", "hl2.exe"}
-	if target == TargetHL2 || target == TargetHL2Native {
+	if target == TargetHL2 || target == TargetHL2Native || target == TargetHL2Campaign {
 		game, exes = "hl2", []string{"hl2.exe"}
 	}
 	for depth, candidate := 0, abs; depth < 5; depth, candidate = depth+1, filepath.Dir(candidate) {
@@ -179,6 +193,9 @@ func ValidateInstallation(selected string, target Target) (Installation, error) 
 		if gameInfo {
 			for _, exe := range exes {
 				executable := filepath.Join(candidate, filepath.FromSlash(exe))
+				if selectedExecutable != "" && !strings.EqualFold(selectedExecutable, executable) {
+					continue
+				}
 				if regularFile(executable) == nil {
 					if exeInfo, e := os.Stat(executable); e == nil && exeInfo.Size() > 0 {
 						return Installation{Target: target, Root: candidate, GameDir: gameDir, Executable: executable}, nil
@@ -539,7 +556,7 @@ func VerifyBundle(bundleRoot string) (BuildManifest, error) {
 }
 
 func targetFiles(files []ManifestFile, target Target) []ManifestFile {
-	if target == TargetGMod {
+	if target == TargetGMod || target == TargetHL2Campaign {
 		return files
 	}
 	var selected []ManifestFile
@@ -555,6 +572,9 @@ func targetFiles(files []ManifestFile, target Target) []ManifestFile {
 }
 
 func installationDestination(inst Installation) string {
+	if inst.Target == TargetHL2Campaign {
+		return inst.NativeRoot
+	}
 	if inst.Target == TargetHL2 {
 		return filepath.Join(inst.GameDir, "custom", "drmd")
 	}
@@ -665,6 +685,9 @@ func writeJSON(name string, value any) error {
 
 func openState(inst Installation) (string, func(), error) {
 	state := filepath.Join(inst.GameDir, stateDirectory)
+	if inst.Target == TargetHL2Campaign {
+		state = filepath.Join(filepath.Dir(inst.NativeRoot), stateDirectory)
+	}
 	if err := noLinks(state, true); err != nil {
 		return "", nil, err
 	}
@@ -761,10 +784,30 @@ func InstallBundle(bundleRoot string, inst Installation) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if inst.Target == TargetHL2Campaign {
+		validated.NativeRoot = inst.NativeRoot
+		validated.NativeRoot, err = campaignInstallPath(validated)
+		if err != nil {
+			return "", err
+		}
+	}
 	inst = validated
 	m, err := VerifyBundle(bundleRoot)
 	if err != nil {
 		return "", err
+	}
+	if inst.Target == TargetHL2Campaign {
+		if !campaignPackage(m) {
+			return "", errors.New("Выберите отдельный пакет «Кампания HL2» для установки этого профиля")
+		}
+		if err := validateCampaignBase(inst); err != nil {
+			return "", err
+		}
+		if err := validateCampaignMod(filepath.Join(bundleRoot, campaignDirectory)); err != nil {
+			return "", err
+		}
+	} else if m.Project == campaignProject {
+		return "", errors.New("Этот пакет устанавливается через профиль «Кампания HL2»")
 	}
 	selected := targetFiles(m.Files, inst.Target)
 	if len(selected) == 0 {
@@ -866,6 +909,13 @@ func RollbackInstallation(inst Installation) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if inst.Target == TargetHL2Campaign {
+		validated.NativeRoot = inst.NativeRoot
+		validated.NativeRoot, err = campaignInstallPath(validated)
+		if err != nil {
+			return "", err
+		}
+	}
 	inst = validated
 	state, unlock, err := openState(inst)
 	if err != nil {
@@ -910,6 +960,26 @@ func RollbackInstallation(inst Installation) (string, error) {
 		return "", err
 	}
 	destination := installationDestination(inst)
+	if inst.Target == TargetHL2Campaign {
+		// A campaign save or a rebound key may be newer than the build backup.
+		// Prepare the rollback separately so both inputs survive a failed copy.
+		stage, err := os.MkdirTemp(state, "stage-campaign-rollback-")
+		if err != nil {
+			return "", err
+		}
+		defer func() {
+			if _, err := os.Lstat(filepath.Join(state, "transaction.json")); os.IsNotExist(err) {
+				_ = os.RemoveAll(stage)
+			}
+		}()
+		if err := copyTree(backup, stage); err != nil {
+			return "", err
+		}
+		if err := restoreCampaignProgress(destination, stage); err != nil {
+			return "", err
+		}
+		backup = stage
+	}
 	if err := commitDirectory(state, destination, backup, inst.Target, "rollback"); err != nil {
 		return "", err
 	}
@@ -976,6 +1046,12 @@ func ConfigureLaunch(inst Installation, opts LaunchOptions) (string, []string, e
 	validated.SteamRoot = inst.SteamRoot
 	validated.NativeRoot = inst.NativeRoot
 	inst = validated
+	if inst.Target == TargetHL2Campaign {
+		inst.NativeRoot, err = campaignInstallPath(inst)
+		if err != nil {
+			return "", nil, err
+		}
+	}
 	targetDir := installationDestination(inst)
 	if inst.Target == TargetHL2Native {
 		targetDir, err = validateNativeLaunch(inst)
@@ -983,16 +1059,34 @@ func ConfigureLaunch(inst Installation, opts LaunchOptions) (string, []string, e
 			return "", nil, err
 		}
 	}
+	if inst.Target == TargetHL2Campaign {
+		if err := validateCampaignBase(inst); err != nil {
+			return "", nil, err
+		}
+		if err := validateCampaignMod(targetDir); err != nil {
+			return "", nil, err
+		}
+	}
 	if !targetAllowsMap(inst.Target, opts.Map) {
 		return "", nil, fmt.Errorf("unsupported map %q", opts.Map)
 	}
-	switch opts.Map {
-	case hopperMap, spiderMap:
+	var searchPath string
+	episode := campaignEpisode(opts.Map)
+	switch {
+	case inst.Target == TargetHL2Campaign && episode != nil:
+		if err := episode.validate(inst, targetDir); err != nil {
+			return "", nil, err
+		}
+	case isCampaignStart(opts.Map):
+		searchPath, err = campaignSearchPath(inst, targetDir, opts.Map)
+		if err != nil {
+			return "", nil, err
+		}
+	case opts.Map == hopperMap || opts.Map == spiderMap:
 		if err := validateGModStart(inst.GameDir, targetDir, opts.Map); err != nil {
 			return "", nil, err
 		}
-	case "":
-	default:
+	case opts.Map != "":
 		mapFile := filepath.Join(targetDir, "maps", opts.Map+".bsp")
 		if err := regularFile(mapFile); err != nil {
 			return "", nil, fmt.Errorf("карта %s не установлена; сначала установите пакет Abaddon: %w", opts.Map, err)
@@ -1018,7 +1112,7 @@ func ConfigureLaunch(inst Installation, opts LaunchOptions) (string, []string, e
 		}
 		cfg := configMarker + "// Source lighting/shadow settings; not a PBR shader or a reset of previous engine settings.\n" + commands
 		cfgDir := inst.GameDir
-		if inst.Target == TargetHL2Native {
+		if inst.Target == TargetHL2Native || inst.Target == TargetHL2Campaign {
 			cfgDir = targetDir
 		}
 		if err := writeAtomic(filepath.Join(cfgDir, "cfg", configName), []byte(cfg), configMarker); err != nil {
@@ -1028,7 +1122,9 @@ func ConfigureLaunch(inst Installation, opts LaunchOptions) (string, []string, e
 	executable := inst.Executable
 	var args []string
 	steam := filepath.Join(inst.SteamRoot, "steam.exe")
-	if inst.SteamRoot != "" && regularFile(steam) == nil {
+	if inst.Target == TargetHL2Campaign {
+		args = append(args, "-game", targetDir)
+	} else if inst.SteamRoot != "" && regularFile(steam) == nil {
 		executable = steam
 		app := "4000"
 		if inst.Target == TargetHL2 {
@@ -1039,6 +1135,9 @@ func ConfigureLaunch(inst Installation, opts LaunchOptions) (string, []string, e
 		args = append(args, "-applaunch", app)
 		if inst.Target == TargetHL2Native {
 			args = append(args, "-game", targetDir)
+			if searchPath != "" {
+				args = append(args, "-insert_search_path", searchPath)
+			}
 		}
 	} else {
 		game := "garrysmod"
@@ -1058,6 +1157,9 @@ func ConfigureLaunch(inst Installation, opts LaunchOptions) (string, []string, e
 	}
 	if opts.Console {
 		args = append(args, "-console")
+		if inst.Target == TargetHL2Campaign {
+			args = append(args, "-condebug")
+		}
 	}
 	if inst.Target == TargetGMod {
 		mode := "sandbox"
@@ -1068,6 +1170,12 @@ func ConfigureLaunch(inst Installation, opts LaunchOptions) (string, []string, e
 	}
 	if profile != "default" {
 		args = append(args, "+exec", configName)
+	}
+	if inst.Target == TargetHL2Campaign {
+		// Source persists binds in the mod's own config.cfg at first clean exit.
+		if _, err := os.Stat(filepath.Join(targetDir, "cfg", "config.cfg")); os.IsNotExist(err) {
+			args = append(args, "+exec", "abaddon_campaign_controls.cfg")
+		}
 	}
 	if opts.Map != "" {
 		args = append(args, "+map", opts.Map)

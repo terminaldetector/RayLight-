@@ -52,7 +52,27 @@ function G.MapAngles(angle, entry, exit)
     return G.RotateAngles(angle, entry:GetAngles(), exit:GetAngles())
 end
 
-local function findCrossing(from, to, hull, maxFraction, ignored, skin)
+-- Walkers are upright even when the gate is tilted. A shot at eye level
+-- should accept a standing player, whose hull centre is below the reticle.
+-- Ease that offset toward the centre until the whole hull fits at both ends.
+local function walkThrough(entry, exit, from, to, hull, clearance)
+    local normal = entry:GetForward()
+    local distance = (from - entry:GetPos()):Dot(normal)
+    if normal.z > .98 and distance <= clearance and distance >= clearance - 5
+        and (to-from):Dot(normal) < .001 then
+        -- A player walking over a floor gate stays on the BSP plane.
+        from = from + normal*(clearance - distance + .01)
+    end
+    local t, u, v = G.Intersection(from, to, entry:GetPos(), entry:GetAngles(),
+        clearance, math.min(hull.x, hull.y))
+    if not t then return end
+    for step = 4, 0, -1 do
+        local x, y = u * step/4, v * step/4
+        if fits(entry,x,y,hull) and fits(exit,-x,y,hull) then return t, x, y end
+    end
+end
+
+local function findCrossing(from, to, hull, maxFraction, ignored, skin, walking)
     local best, linked, uHit, vHit
     for entry in pairs(G.Active) do
         if not IsValid(entry) or entry == ignored or (CLIENT and entry:IsDormant()) then continue end
@@ -60,8 +80,14 @@ local function findCrossing(from, to, hull, maxFraction, ignored, skin)
         if not IsValid(exit) or (CLIENT and exit:IsDormant()) then continue end
         local normal = entry:GetForward()
         local clearance = reach(hull, normal) + (skin or 3)
-        local t, u, v = G.Intersection(from, to, entry:GetPos(), entry:GetAngles(), clearance, 0)
-        if t and t <= maxFraction and fits(entry,u,v,hull) and fits(exit,-u,v,hull) then
+        local t, u, v
+        if walking then
+            t, u, v = walkThrough(entry, exit, from, to, hull, clearance)
+        else
+            t, u, v = G.Intersection(from, to, entry:GetPos(), entry:GetAngles(), clearance, 0)
+            if t and (not fits(entry,u,v,hull) or not fits(exit,-u,v,hull)) then t = nil end
+        end
+        if t and t <= maxFraction then
             if t < maxFraction or (best and entry:EntIndex() < best:EntIndex()) or (not best and maxFraction == 1) then
                 best, linked, uHit, vHit, maxFraction = entry, exit, u, v, t
             end
@@ -92,7 +118,7 @@ function G.FinishPlayerMove(ply, move, dt, velocity)
     move:SetVelocity(velocity)
 end
 
-function G.MovePlayer(ply, move, cmd, dt, velocity)
+function G.MovePlayer(ply, move, cmd, dt, velocity, walking)
     if not next(G.Active) then return false end
     local command = cmd:CommandNumber()
     if SERVER and command > 0 and command == ply.D6_GateCommand then return false end
@@ -101,47 +127,67 @@ function G.MovePlayer(ply, move, cmd, dt, velocity)
     local from = move:GetOrigin() + centerOffset
     velocity = velocity or ply.D6Vel
     local to = from + velocity*dt
-    local entry, exit, u, v, fraction = findCrossing(from, to, hull, 1)
+    local entry, exit, u, v, fraction = findCrossing(from, to, hull, 1, nil, nil, walking)
     if not entry then return false end
     local path = util.TraceHull({start=from,endpos=LerpVector(fraction,from,to),
         mins=-hull,maxs=hull,filter=ply,mask=MASK_PLAYERSOLID})
     local dest = exitPoint(exit,u,v,hull)
     if path.Hit or path.StartSolid or blocked(dest,hull,ply,MASK_PLAYERSOLID) then return false end
     local old, new = entry:GetAngles(), exit:GetAngles()
-    local aim = SERVER and ply.D6AngSynced or cmd:GetViewAngles()
+    local aim = not walking and SERVER and ply.D6AngSynced or cmd:GetViewAngles()
     local angle = G.RotateAngles(aim, old, new)
     local fullVelocity = G.Rotate(velocity, old, new)
+    if walking then
+        -- Source's walking camera stays upright. Do not initialize the
+        -- scanner's separate prediction / roll state on foot.
+        angle = angle:Forward():Angle()
+        angle.p = math.Clamp(math.NormalizeAngle(angle.p), -89, 89)
+        ply:SetGroundEntity(NULL)
+        cmd:SetViewAngles(angle)
+        if SERVER then ply:SetEyeAngles(angle) end
+    end
     move:SetOrigin(dest - centerOffset)
     if move.SetAngles then move:SetAngles(angle) end
     if SERVER then
-        D6_Mobility.Release(ply)
-        if D6_Spatial and D6_Spatial.ReleaseSurface then D6_Spatial.ReleaseSurface(ply,false) end
-        ply.D6Vel = fullVelocity
-        ply.D6ThrustCur = G.Rotate(ply.D6ThrustCur or vector_origin, old, new)
-        if ply.D6DashOn and ply.D6DashDir then ply.D6DashDir = G.Rotate(ply.D6DashDir,old,new) end
+        if not walking then
+            D6_Mobility.Release(ply)
+            if D6_Spatial and D6_Spatial.ReleaseSurface then D6_Spatial.ReleaseSurface(ply,false) end
+            ply.D6Vel = fullVelocity
+            ply.D6ThrustCur = G.Rotate(ply.D6ThrustCur or vector_origin, old, new)
+            if ply.D6DashOn and ply.D6DashDir then ply.D6DashDir = G.Rotate(ply.D6DashDir,old,new) end
+            cmd:SetViewAngles(angle)
+            G.SetPlayerView(ply, angle, command)
+        end
         ply.D6_GateCommand = command
-        cmd:SetViewAngles(angle)
-        G.SetPlayerView(ply, angle, command)
         D6_Wep.MotionFX(from, dest, 2)
         exit:EmitSound("ambient/energy/weld2.wav", 65, 107)
-    elseif command > 0 and IsFirstTimePredicted() and G.PlayerViewPredicted then
+    elseif not walking and command > 0 and IsFirstTimePredicted() and G.PlayerViewPredicted then
         -- Re-simulate position on replay. Only the first pass can change the local camera.
         G.PlayerViewPredicted(ply, command, angle, old, new)
     end
     return true, 1 - fraction, fullVelocity
 end
 
-local flightExits = setmetatable({}, {__mode="k"})
+local playerExits = setmetatable({}, {__mode="k"})
 function G.MoveFlightPlayer(ply, move, cmd, dt, velocity)
     local crossed, remaining, fullVelocity = G.MovePlayer(ply, move, cmd, dt, velocity)
-    flightExits[ply] = crossed and {duration=dt*remaining, velocity=fullVelocity} or nil
+    playerExits[ply] = crossed and {duration=dt*remaining, velocity=fullVelocity} or nil
     return crossed
 end
 
+hook.Add("SetupMove", "D6_GateWalk", function(ply, move, cmd)
+    if not next(G.Active) or ply.D6On or ply:GetNWBool("D6On") or not ply:Alive()
+        or ply:InVehicle() or ply:IsFrozen() or ply:GetMoveType() ~= MOVETYPE_WALK
+        or not D6_Campaign.IsEnabled() then return end
+    local dt = engine.TickInterval()
+    local crossed, remaining, velocity = G.MovePlayer(ply, move, cmd, dt, move:GetVelocity(), true)
+    if crossed then playerExits[ply] = {duration=dt*remaining, velocity=velocity} end
+end)
+
 hook.Add("Move", "D6_GateFlightExit", function(ply, move)
-    local exit = flightExits[ply]
+    local exit = playerExits[ply]
     if not exit then return end
-    flightExits[ply] = nil
+    playerExits[ply] = nil
     G.FinishPlayerMove(ply, move, exit.duration, exit.velocity)
     return true
 end)
@@ -159,7 +205,7 @@ AddCSLuaFile("d6_gate_view.lua")
 util.AddNetworkString("D6_GateView")
 
 local pairsByOwner = {}
-local function removePair(ply)
+function G.RemovePair(ply)
     local gates = pairsByOwner[ply]
     if not gates then return end
     for _, gate in pairs(gates) do
@@ -167,12 +213,22 @@ local function removePair(ply)
     end
     pairsByOwner[ply] = nil
 end
-hook.Add("PlayerDeath", "D6_RemoveGates", removePair)
-hook.Add("PlayerDisconnected", "D6_RemoveGates", removePair)
+hook.Add("PlayerDeath", "D6_RemoveGates", G.RemovePair)
+hook.Add("PlayerDisconnected", "D6_RemoveGates", G.RemovePair)
 cvars.AddChangeCallback("d6_profile", function()
-    if D6_Session.IsArena() then return end
-    for _, ply in ipairs(player.GetAll()) do removePair(ply) end
+    for _, ply in ipairs(player.GetAll()) do G.RemovePair(ply) end
 end, "D6_GateProfile")
+cvars.AddChangeCallback("d6_campaign_enabled", function(_, _, value)
+    if tonumber(value) == 0 and not D6_Session.IsArena() then
+        for _, ply in ipairs(player.GetAll()) do G.RemovePair(ply) end
+    end
+end, "D6_GateCampaign")
+
+concommand.Add("d6_portal", function(ply)
+    if IsValid(ply) and ply:Alive() and ply:HasWeapon("weapon_d6_phasegate") then
+        ply:SelectWeapon("weapon_d6_phasegate")
+    end
+end)
 
 function G.FindSurface(ply)
     local origin = ply:GetShootPos()
@@ -212,7 +268,8 @@ function G.Place(ply, wep, index)
 
     local gate = ents.Create("d6_phase_gate")
     if not IsValid(gate) then return false end
-    if not D6_Energy.TryConsume(ply, "weapons", G.cost) then gate:Remove(); return false end
+    -- Only scanners have a regenerating energy reservoir.
+    if ply.D6On and not D6_Energy.TryConsume(ply, "weapons", G.cost) then gate:Remove(); return false end
 
     if IsValid(gates[index]) then gates[index]:Remove() end
     gate:SetPos(pos)
