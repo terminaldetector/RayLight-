@@ -18,6 +18,7 @@ permissions:
 
 jobs:
   windows:
+    if: github.ref != 'refs/heads/release/hl2-campaign-f67fae0'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -42,3 +43,40 @@ jobs:
         with:
           name: AbaddonLauncher-Windows-x64
           path: '${{ runner.temp }}/AbaddonLauncher.exe'
+
+  campaign-draft:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/release/hl2-campaign-f67fae0' && github.repository == 'terminaldetector/RayLight-'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: f67fae0e18ac0ec0d2078fcfee2112dada9c4a90
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - name: Fetch and verify the Win32 artifact built for f67fae0
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: ${{ runner.temp }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17376295296/zip" > campaign.zip
+          echo '590f858dd51731c6e08d97bdb163222f89763351818e3a162fb48a49f9a1a8a6  campaign.zip' | sha256sum -c
+      - name: Assemble campaign launcher and binaries at the same revision
+        run: |
+          (cd DRMD-6DOF/launcher && GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath '-ldflags=-H=windowsgui -s -w' -o "$RUNNER_TEMP/AbaddonLauncher.exe" .)
+          python3 -B DRMD-6DOF/tools/package_windows.py --launcher-exe "$RUNNER_TEMP/AbaddonLauncher.exe" --campaign-archive "$RUNNER_TEMP/campaign.zip" --out "$RUNNER_TEMP/bundle"
+      - name: Attach files only to the matching unpublished campaign draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          draft="$(gh api "repos/$GITHUB_REPOSITORY/releases/490196904")"
+          jq -e '.draft and .prerelease and .tag_name == "abaddon-hl2-campaign-f67fae0" and .target_commitish == "f67fae0e18ac0ec0d2078fcfee2112dada9c4a90" and (.assets | length == 0)' <<<"$draft"
+          cd "$RUNNER_TEMP/bundle"
+          sha256sum -c Half-Life-Abaddon-HL2-Campaign-Windows.zip.sha256
+          gh release upload abaddon-hl2-campaign-f67fae0 Half-Life-Abaddon-HL2-Campaign-Windows.zip{,.sha256} --repo "$GITHUB_REPOSITORY"
