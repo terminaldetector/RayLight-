@@ -68,6 +68,7 @@ public:
     {
         BaseClass::Precache();
         PrecacheModel( "sprites/physbeam.vmt" );
+        PrecacheModel( "models/weapons/w_physics.mdl" );
         PrecacheScriptSound( "Weapon_PhysCannon.Launch" );
         PrecacheScriptSound( "Weapon_PhysCannon.Drop" );
         PrecacheScriptSound( "Player.UseDeny" );
@@ -99,7 +100,26 @@ public:
         m_flNextSecondaryAttack = m_flNextPrimaryAttack.Get();
         EmitSound( success ? "Weapon_PhysCannon.Launch" : "Player.UseDeny" );
         if ( success )
+        {
             SendWeaponAnim( ACT_VM_PRIMARYATTACK );
+            // Placement still traces from the eye. Only recoil and the flash
+            // use the port-side emitter, after the server accepts the gate.
+            if ( pilot->IsAbaddonFlightEnabled() )
+            {
+                Vector forward, right, up;
+                pilot->EyeVectors( &forward, &right, &up );
+                const abaddon::Vec3 offset = abaddon::MountOffset( abaddon::GateEmitter );
+                CEffectData flash;
+                flash.m_vStart = pilot->WorldSpaceCenter() + forward * (offset.x + 15.55f)
+                    + right * offset.y + up * offset.z;
+                flash.m_vOrigin = flash.m_vStart;
+                flash.m_vNormal = forward;
+                flash.m_fFlags = (abaddon::GateEmitter + 1) | abaddon::PlasmaShotFlag;
+                CDisablePredictionFiltering sendToOwner;
+                CSingleUserRecipientFilter owner( pilot );
+                DispatchEffect( "AbaddonMountShot", flash, owner );
+            }
+        }
     }
 
     void MovePilot( CHL2_Player *pilot, const Vector &before, const Vector &incoming )
@@ -361,23 +381,43 @@ BEGIN_DATADESC( CWeaponD6PhaseGate )
     DEFINE_FIELD( m_iszMap, FIELD_STRING ),
 END_DATADESC()
 
-CON_COMMAND( d6_portal, "Select the Abaddon phase gun, or switch back to the flight mounts" )
+// Grant only the gate. The K and J channels already belong to the flight rig.
+static bool AbaddonSelectGate( CHL2_Player *pilot )
 {
-    CHL2_Player *pilot = dynamic_cast<CHL2_Player *>( UTIL_GetCommandClient() );
-    if ( !AbaddonGateEnabled() || !AbaddonCanEquip( pilot ) )
-        return;
     CBaseCombatWeapon *gate = pilot->Weapon_OwnsThisType( "weapon_d6_phasegate" );
     if ( !gate )
     {
         pilot->GiveNamedItem( "weapon_d6_phasegate" );
         gate = pilot->Weapon_OwnsThisType( "weapon_d6_phasegate" );
-        if ( pilot->GetActiveWeapon() == gate )
-            return;
     }
-    if ( gate && pilot->GetActiveWeapon() != gate )
-        pilot->Weapon_Switch( gate );
-    else if ( gate && pilot->IsAbaddonFlightEnabled() )
-        pilot->SwitchToNextBestWeapon( gate );
+    return gate && ( pilot->GetActiveWeapon() == gate || pilot->Weapon_Switch( gate ) );
+}
+
+CON_COMMAND( d6_campaign_pair, "Equip the central phase gun and Abaddon cannon in flight" )
+{
+    CHL2_Player *pilot = dynamic_cast<CHL2_Player *>( UTIL_GetCommandClient() );
+    if ( !AbaddonGateEnabled() || !AbaddonCanEquip( pilot ) )
+        return;
+    if ( !AbaddonSelectGate( pilot ) )
+    {
+        ClientPrint( pilot, HUD_PRINTCENTER, "Cannot equip the phase gun yet." );
+        return;
+    }
+    if ( !pilot->IsAbaddonFlightEnabled() )
+        pilot->SetAbaddonFlightEnabled( true );
+}
+
+CON_COMMAND( d6_portal, "Select the Abaddon phase gun, or switch back to the flight mounts" )
+{
+    CHL2_Player *pilot = dynamic_cast<CHL2_Player *>( UTIL_GetCommandClient() );
+    if ( !AbaddonGateEnabled() || !AbaddonCanEquip( pilot ) )
+        return;
+    CBaseCombatWeapon *active = pilot->GetActiveWeapon();
+    if ( !active || !active->ClassMatches( "weapon_d6_phasegate" ) )
+        AbaddonSelectGate( pilot );
+    else if ( pilot->IsAbaddonFlightEnabled() && !pilot->SwitchToNextBestWeapon( active ) &&
+              pilot->GetActiveWeapon() == active && active->Holster() )
+        pilot->ClearActiveWeapon(); // No other inventory yet. Keep ownership for P.
 }
 
 #endif

@@ -45,6 +45,17 @@ int main()
     Check(Near(GetMountGeometry(center, rolled, 2, 1).muzzle, Vec3(108.55f, 174, 310.25f)),
           "top mount and its second socket follow the full basis");
 
+    const MountGeometry lower = GetMountGeometry(center, rolled, LowerMount, 0, true, true);
+    const MountGeometry gate = GetMountGeometry(center, rolled, GateEmitter, 0, true, true);
+    const MountGeometry solo = GetMountGeometry(center, rolled, LowerMount, 0, true);
+    Check(Near((gate.mount + lower.mount) * 0.5f, solo.mount) &&
+          Near(gate.muzzle - lower.muzzle, rolled.right * (-2 * PairedHalfSpan)),
+          "phase gun and Abaddon stay centered together and roll with the pilot");
+    Check(Near(GetMountGeometry(center, level, LowerMount, 1, false, true).muzzle,
+               Vec3(119.55f, 188.75f, 280)) &&
+          Near(GetMountGeometry(center, level, 2, 0, false, true).mount, mountPoints[2]),
+          "paired lower bolt follows the right gun without moving the top mount");
+
     MountCycle mounts[MountCount];
     Check(mounts[0].BeginAttempt(1.0f) && mounts[1].BeginAttempt(1.0f) &&
           mounts[2].BeginAttempt(1.0f) && mounts[3].BeginAttempt(1.0f),

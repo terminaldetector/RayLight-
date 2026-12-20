@@ -211,7 +211,7 @@ private:
 			cellX += TextWidth( slot[i] ) + pad;
 		}
 		DrawText( x + pad, y + pad + 2 * line, energy, energyColor );
-		if ( !phaseGate && plasmaMount >= 0 && plasmaMount < ARRAYSIZE( mounts ) )
+		if ( plasmaMount >= 0 && plasmaMount < ARRAYSIZE( mounts ) && ( !phaseGate || plasmaMount >= 2 ) )
 			DrawText( x + width - pad - TextWidth( magazine ), y + pad + 2 * line, magazine, plasma );
 
 		const int barY = bottom - pad;

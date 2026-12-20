@@ -17,7 +17,8 @@ bool AbaddonCampaignEnabled()
     const char *map = STRING( gpGlobals->mapname );
     static const char *const chapters[] = {
         "d1_trainstation_", "d1_canals_", "d1_eli_", "d1_town_", "d2_coast_",
-        "d2_prison_", "d3_c17_", "d3_citadel_", "d3_breen_"
+        "d2_prison_", "d3_c17_", "d3_citadel_", "d3_breen_",
+        "ep1_citadel_", "ep1_c17_", "ep2_outland_"
     };
     for ( int i = 0; i < ARRAYSIZE( chapters ); ++i )
     {

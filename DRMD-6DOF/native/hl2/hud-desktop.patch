@@ -38,3 +38,14 @@ diff --git a/src/game/client/client_hl2.vpc b/src/game/client/client_hl2.vpc
 +		$File	"$SRCDIR\vgui2\vgui_controls\AnimationController.cpp" [$LINUX]
  		$File	"hud_chat.cpp"
  		$File	"c_team_objectiveresource.cpp"
+diff --git a/src/game/client/client_episodic.vpc b/src/game/client/client_episodic.vpc
+--- a/src/game/client/client_episodic.vpc
++++ b/src/game/client/client_episodic.vpc
+@@ -24,4 +24,7 @@
+ 	$Folder	"Source Files"
+ 	{
++		// Linux game builds link prebuilt archives. Prefer our desktop HUD parsers.
++		$File	"$SRCDIR\tier1\KeyValues.cpp" [$LINUX]
++		$File	"$SRCDIR\vgui2\vgui_controls\AnimationController.cpp" [$LINUX]
+ 		$File	"hud_chat.cpp"
+ 		$File	"c_team_objectiveresource.cpp"

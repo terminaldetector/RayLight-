@@ -12,6 +12,8 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 HEADERS = {
+    "abaddon_skip_window.h": "src/game/server/hl2/abaddon_skip_window.h",
+    "abaddon_scene_skip.h": "src/game/server/hl2/abaddon_scene_skip.h",
     "abaddon_breakup.h": "src/game/client/hl2/abaddon_breakup.h",
     "abaddon_campaign.h": "src/game/server/hl2/abaddon_campaign.h",
     "abaddon_campaign_drones.h": "src/game/server/hl2/abaddon_campaign_drones.h",

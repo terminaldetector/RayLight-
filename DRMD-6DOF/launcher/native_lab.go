@@ -58,7 +58,11 @@ func targetMaps(target Target) []mapChoice {
 			{"d6_rogue_reactor", "Дополнительная миссия — Реактор"},
 			{"d6_reactor_escape", "Боевая арена — Рой, Enforcer и Arc"},
 		}
-		return append(starts, chapterStarts[1:]...)
+		starts = append(starts, chapterStarts[1:]...)
+		for _, episode := range episodeStarts {
+			starts = append(starts, episode.mapChoice)
+		}
+		return starts
 	}
 	if target == TargetHL2Native {
 		return append([]mapChoice{{"", "Меню игры"}, {nativeLabMap, "Полигон — Native Flight Lab"}}, chapterStarts...)

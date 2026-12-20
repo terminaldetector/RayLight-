@@ -5,6 +5,13 @@
 
 namespace abaddon
 {
+// Positive Source roll lowers the right wing. Sample the alternate controls
+// even while holding Shift/F so their transient key state is always consumed.
+inline float BankInput(bool leftShift, bool f, float altLeft, float altRight)
+{
+    return (f ? 1.f : altRight) - (leftShift ? 1.f : altLeft);
+}
+
 // Keep the body orientation across commands and render-only mouse samples.
 // Source's MatrixAngles discards roll near vertical. Never feed that projection
 // back into the next input sample. Only the engine boundary needs Euler angles.

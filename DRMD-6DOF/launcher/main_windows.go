@@ -314,7 +314,7 @@ func chooseTarget() {
 	if t == TargetHL2 {
 		info = "HL2 · content-only: просмотр карт и моделей через клиент Half-Life 2."
 	} else if t == TargetHL2Campaign {
-		info = "Локальный hl2.exe (Win32) · V — полёт · F6 — бой · P — фазовая пушка · средняя кнопка мыши — рывок"
+		info = "hl2.exe (Win32) · F4 — главы HL2 и обоих эпизодов · V — полёт · F6 — бой · P — фазовая пушка"
 	}
 	setText(controls[idModeInfo], info)
 	setTargetControls()

@@ -30,11 +30,40 @@ bool Match(const FlightBasis& a, const FlightBasis& b)
 {
     return Same(a.forward,b.forward) && Same(a.right,b.right) && Same(a.up,b.up);
 }
+
+float Dot(const Vec3& a, const Vec3& b) { return a.x*b.x + a.y*b.y + a.z*b.z; }
+
+// Measure roll in the body's frame, including when world Euler roll wraps
+// at +/-180 or is represented by yaw at an exact pole.
+bool FullBanks(bool left, float pitch)
+{
+    PilotAttitude pilot;
+    pilot.Reset(pitch, 31, 123);
+    FlightBasis last = Axes(pilot.Angles());
+    const Vec3 nose = last.forward;
+    double swept = 0;
+    for (int i = 0; i < 300; ++i)
+    {
+        pilot.Bank(BankInput(left, !left, 0, 0), 1.f/60);
+        const FlightBasis next = Axes(pilot.Angles());
+        if (!Same(next.forward, nose)) return false;
+        const double step = std::atan2(Dot(next.up, last.right), Dot(next.up, last.up));
+        if ((left ? -step : step) <= 0) return false;
+        swept += step;
+        last = next;
+    }
+    return std::fabs(swept) > 4 * 3.141592653589793;
+}
 }
 
 int main()
 {
     PilotAttitude pilot;
+    Test(FullBanks(true, 36) && FullBanks(true, 90), "held Shift rolls left past two revolutions around the nose");
+    Test(FullBanks(false, -36) && FullBanks(false, -90), "held F rolls right past two revolutions around the nose");
+    Test(BankInput(true,true,0,0) == 0 && BankInput(true,false,1,0) == -1 &&
+         BankInput(false,false,0,.5f) == .5f && BankInput(false,true,1,0) == 0,
+         "opposing banks cancel and brackets keep their timing without stacking torque");
     for (int sign = -1; sign <= 1; sign += 2)
     {
         pilot.Reset(sign*89.f, 31, 0);

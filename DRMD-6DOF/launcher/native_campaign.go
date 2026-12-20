@@ -1,8 +1,10 @@
 package main
 
 import (
+	"bufio"
 	"crypto/sha256"
 	"debug/pe"
+	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -17,6 +19,109 @@ const (
 	campaignProject   = "raylight-abaddon-hl2-campaign"
 	campaignFirstMap  = "d1_trainstation_01"
 )
+
+// Offer these starts in the campaign launcher. Append the options
+// after the original routes so saved launch indices keep their meaning.
+type episodeStart struct {
+	mapChoice
+	directory, pack string
+}
+
+var episodeStarts = []episodeStart{
+	{mapChoice{"ep1_citadel_00", "Episode One — Чрезвычайная тревога"}, "episodic", "ep1_pak"},
+	{mapChoice{"ep2_outland_01", "Episode Two — В Белую Рощу"}, "ep2", "ep2_pak"},
+}
+
+func campaignEpisode(name string) *episodeStart {
+	for i := range episodeStarts {
+		if episodeStarts[i].name == name {
+			return &episodeStarts[i]
+		}
+	}
+	return nil
+}
+
+// An episode's VPK can contain just textures and sounds. Look for its
+// starting BSP in the v1/v2 directory tree without reading payload chunks.
+func packedEpisodeMap(path, name string) bool {
+	if regularFile(path) != nil {
+		return false
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer f.Close()
+	var header [3]uint32 // signature, version, directory size
+	if binary.Read(f, binary.LittleEndian, &header) != nil || header[0] != 0x55aa1234 || header[2] > 64<<20 {
+		return false
+	}
+	switch header[1] {
+	case 1:
+	case 2:
+		if _, err := f.Seek(16, io.SeekCurrent); err != nil {
+			return false
+		}
+	default:
+		return false
+	}
+	tree := bufio.NewReader(io.LimitReader(f, int64(header[2])))
+	for {
+		ext, err := tree.ReadSlice(0)
+		if err != nil || len(ext) == 1 {
+			return false
+		}
+		bsp := strings.EqualFold(string(ext), "bsp\x00")
+		for {
+			directory, err := tree.ReadSlice(0)
+			if err != nil {
+				return false
+			}
+			if len(directory) == 1 {
+				break
+			}
+			maps := bsp && strings.EqualFold(string(directory), "maps\x00")
+			for {
+				file, err := tree.ReadSlice(0)
+				if err != nil {
+					return false
+				}
+				if len(file) == 1 {
+					break
+				}
+				match := maps && strings.EqualFold(string(file), name+"\x00")
+				var entry [18]byte
+				if _, err := io.ReadFull(tree, entry[:]); err != nil || binary.LittleEndian.Uint16(entry[16:]) != 0xffff {
+					return false
+				}
+				preload := int(binary.LittleEndian.Uint16(entry[4:]))
+				if _, err := tree.Discard(preload); err != nil {
+					return false
+				}
+				if match {
+					return true
+				}
+			}
+		}
+	}
+}
+
+func (episode *episodeStart) validate(inst Installation, mod string) error {
+	if !nativeSourceModule(filepath.Join(mod, "bin", "server.dll"), "npc_hunter") ||
+		!nativeSourceModule(filepath.Join(mod, "bin", "client.dll"), episode.name) {
+		return errors.New("Установите обновление кампании с поддержкой Episode One и Episode Two через «Обновить из GitHub».")
+	}
+	root := filepath.Join(inst.Root, episode.directory)
+	if regularFile(filepath.Join(root, "maps", episode.name+".bsp")) == nil {
+		return nil
+	}
+	for _, suffix := range []string{"_dir.vpk", ".vpk"} {
+		if packedEpisodeMap(filepath.Join(root, episode.pack+suffix), episode.name) {
+			return nil
+		}
+	}
+	return fmt.Errorf("%s. Карта %s.bsp не найдена в папке %s или в архиве %s. Установите эпизод в той же библиотеке Steam, что и Half-Life 2, и проверьте файлы игры.", episode.label, episode.name, root, episode.pack)
+}
 
 func campaignPackage(m BuildManifest) bool {
 	return m.Project == campaignProject && m.PayloadRoot == campaignDirectory

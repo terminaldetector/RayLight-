@@ -1071,7 +1071,12 @@ func ConfigureLaunch(inst Installation, opts LaunchOptions) (string, []string, e
 		return "", nil, fmt.Errorf("unsupported map %q", opts.Map)
 	}
 	var searchPath string
+	episode := campaignEpisode(opts.Map)
 	switch {
+	case inst.Target == TargetHL2Campaign && episode != nil:
+		if err := episode.validate(inst, targetDir); err != nil {
+			return "", nil, err
+		}
 	case isCampaignStart(opts.Map):
 		searchPath, err = campaignSearchPath(inst, targetDir, opts.Map)
 		if err != nil {

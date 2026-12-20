@@ -28,6 +28,7 @@ static int s_chaseFrame = -1;
 static Vector s_pilotEye;
 static Vector s_chaseOrigin;
 static const char *const scannerModel = "models/combine_scanner.mdl";
+static const char *const gateGun = "models/weapons/w_physics.mdl";
 static const char *const striderGun = "models/gibs/strider_weapon.mdl";
 
 static C_BaseHLPlayer *FlightViewPilot( const CViewSetup &view )
@@ -52,7 +53,7 @@ void ApplyChaseView( CViewSetup &view )
 	if ( !abaddon_chase.GetBool() || C_BasePlayer::ShouldDrawLocalPlayer() )
 		return;
 	C_BaseHLPlayer *pilot = FlightViewPilot( view );
-	if ( !pilot || IsUsingPhaseGate( pilot ) || modelinfo->GetModelIndex( scannerModel ) <= 0 )
+	if ( !pilot || modelinfo->GetModelIndex( scannerModel ) <= 0 )
 		return;
 
 	Vector forward, up;
@@ -181,7 +182,7 @@ public:
 		const Vector center = pilot->WorldSpaceCenter();
 		if ( chase )
 		{
-			C_BaseAnimating *body = GetPart( MountCount, scannerModel, 1.6f );
+			C_BaseAnimating *body = GetPart( ScannerSlot, scannerModel, 1.6f );
 			if ( !body ) return;
 			// Scanner eye faces model -Y. Rotate around the rolled local up axis.
 			QAngle hullAngles;
@@ -200,12 +201,17 @@ public:
 		// Abaddon mount models face +Y. The lower Strider barrel faces +X.
 		QAngle modelAngles;
 		VectorAngles( right, top, modelAngles );
-		for ( int i = 0; i < MountCount; ++i )
+		const bool paired = IsUsingPhaseGate( pilot );
+		const int emitters = paired ? MountCount + 1 : MountCount;
+		for ( int i = 0; i < emitters; ++i )
 		{
-			const bool plasma = i == pilot->GetAbaddonPlasmaMount();
-			const bool lower = i == 3 && modelinfo->GetModelIndex( striderGun ) > 0;
-			const char *path = lower ? striderGun : ( plasma ? "models/drmd/mount_arc.mdl" : "models/drmd/mount_pulse.mdl" );
-			const float scale = lower ? 0.55f : ( chase ? 1.0f : 0.66f );
+			const bool gate = i == GateEmitter;
+			const bool plasma = gate || i == pilot->GetAbaddonPlasmaMount();
+			const bool lower = i == LowerMount && modelinfo->GetModelIndex( striderGun ) > 0;
+			const char *path = plasma ? "models/drmd/mount_arc.mdl" : "models/drmd/mount_pulse.mdl";
+			if ( gate ) path = gateGun;
+			if ( lower ) path = striderGun;
+			const float scale = gate ? 0.82f : ( lower ? 0.55f : ( chase ? 1.0f : 0.66f ) );
 			C_BaseAnimating *part = GetPart( i, path, scale );
 			if ( !part ) continue;
 			const float age = gpGlobals->curtime - m_lastFired[i];
@@ -215,13 +221,15 @@ public:
 			Vector socket;
 			if ( chase )
 			{
-				const Vec3 offset = MountOffset( i );
+				const Vec3 offset = MountOffset( i, paired );
 				socket = center + forward * offset.x + right * offset.y + top * offset.z;
 			}
-			else if ( lower )
+			else if ( gate || i == LowerMount )
 			{
-				// d6_wepview.lua STRIDER_CENTER. Follow the actual viewmodel FOV.
-				socket = view.origin + forward * 27.0f - top * (halfHeight * 0.96f);
+				// Symmetric around the reticle, below the line of sight.
+				const float side = paired ? (gate ? -0.29f : 0.29f) : 0.0f;
+				socket = view.origin + forward * (gate ? 22.0f : 27.0f)
+					+ right * (halfWidth * side) - top * (halfHeight * (gate ? 0.78f : 0.96f));
 			}
 			else
 			{
@@ -229,8 +237,8 @@ public:
 					+ right * (halfWidth * sideways[i]) + top * (halfHeight * heights[i]);
 			}
 			socket -= forward * recoil;
-			DrawPart( part, socket, lower ? view.angles : modelAngles );
-			if ( lower && age >= 0.0f && age < 0.055f )
+			DrawPart( part, socket, ( lower || gate ) ? view.angles : modelAngles );
+			if ( ( lower || gate ) && age >= 0.0f && age < 0.055f )
 			{
 				Vector mins, maxs;
 				modelinfo->GetModelBounds( part->GetModel(), mins, maxs );
@@ -275,7 +283,7 @@ private:
 				return NULL;
 			}
 			model->AddEffects( EF_NODRAW | EF_NOSHADOW );
-			if ( slot == MountCount )
+			if ( slot == ScannerSlot )
 			{
 				const int idle = model->LookupSequence( "idle" );
 				model->ResetSequence( idle >= 0 ? idle : 0 );
@@ -297,8 +305,9 @@ private:
 			m_lastFired[i] = -1.0f;
 	}
 
-	CHandle<C_BaseAnimating> m_models[MountCount + 1];
-	float m_lastFired[MountCount];
+	enum { ScannerSlot = GateEmitter + 1 };
+	CHandle<C_BaseAnimating> m_models[ScannerSlot + 1];
+	float m_lastFired[GateEmitter + 1];
 	CMaterialReference m_flash;
 };
 
@@ -313,14 +322,14 @@ static void DrawChaseScanner( const CViewSetup &view )
 {
 	if ( !ChaseActive( view ) ) return;
 	C_BaseHLPlayer *pilot = FlightViewPilot( view );
-	if ( pilot && !IsUsingPhaseGate( pilot ) )
+	if ( pilot )
 		s_abaddonCockpit.Draw( view, pilot, true );
 }
 
 static bool DrawFlightCockpit( const CViewSetup &view )
 {
 	C_BaseHLPlayer *pilot = FlightViewPilot( view );
-	if ( !pilot || IsUsingPhaseGate( pilot ) )
+	if ( !pilot )
 		return false;
 	if ( abaddon_cockpit.GetBool() && !ChaseActive( view ) )
 		s_abaddonCockpit.Draw( view, pilot, false );
