@@ -105,7 +105,8 @@ public:
         }
         m_chapters->SilentActivateItem( selected );
         ButtonAt( "StartChapter", L"Начать главу", 284, 80, 172 );
-        ButtonAt( "NextMap", L"Пропустить сцену и перейти на следующую карту", 16, 114, 440 );
+        ButtonAt( "SkipDialogue", L"Пропустить диалог", 16, 114, 216 );
+        ButtonAt( "NextMap", L"Следующая карта", 240, 114, 216 );
         ButtonAt( "Arsenal", L"Всё оружие и боезапас", 16, 148, 216 );
         ButtonAt( "Status", L"Полёт в консоли", 240, 148, 216 );
         ButtonAt( "Descent", L"Скорость Descent", 16, 192, 216 );
@@ -155,7 +156,9 @@ public:
             Close();
             return;
         }
-        if ( FStrEq( command, "Arsenal" ) && CurrentMap() >= 0 )
+        if ( FStrEq( command, "SkipDialogue" ) && CurrentMap() >= 0 )
+            engine->ClientCmd_Unrestricted( "d6_skip_scene\n" );
+        else if ( FStrEq( command, "Arsenal" ) && CurrentMap() >= 0 )
             engine->ClientCmd_Unrestricted( "d6_campaign_arsenal\n" );
         else if ( FStrEq( command, "Status" ) )
             engine->ClientCmd_Unrestricted( "abaddon_flight_status\nshowconsole\n" );
@@ -190,6 +193,7 @@ private:
         C_BaseHLPlayer *pilot = dynamic_cast<C_BaseHLPlayer *>( C_BasePlayer::GetLocalPlayer() );
         const bool inGame = pilot && engine->IsInGame() && !engine->IsLevelMainMenuBackground();
         const bool canEquip = inGame && m_current >= 0 && pilot->CanAbaddonFly();
+        SetControlEnabled( "SkipDialogue", active && inGame && m_current >= 0 );
         SetControlEnabled( "Arsenal", active && canEquip );
         SetControlEnabled( "Status", active && inGame );
         SetControlEnabled( "Descent", active );
