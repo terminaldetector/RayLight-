@@ -6,9 +6,7 @@
 inline bool AbaddonFlightInputActive()
 {
     C_BaseHLPlayer *pilot = dynamic_cast<C_BaseHLPlayer *>(C_BasePlayer::GetLocalPlayer());
-    return pilot && pilot->IsAbaddonFlightEnabled() && pilot->IsAlive() && !pilot->IsInAVehicle() &&
-        !pilot->IsObserver() && !pilot->GetMoveParent() && pilot->GetMoveType() == MOVETYPE_WALK &&
-        !(pilot->GetFlags() & (FL_FROZEN | FL_ONTRAIN));
+    return pilot && pilot->IsAbaddonFlightEnabled() && pilot->CanAbaddonFly();
 }
 
 inline void AbaddonApplyLocalLook(QAngle& angles, float pitch, float yaw, float roll)
