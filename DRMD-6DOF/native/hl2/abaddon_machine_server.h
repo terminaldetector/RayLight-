@@ -153,7 +153,7 @@ void CAbaddonMachine::Spawn()
     m_flPhaseAt = gpGlobals->curtime;
     SetSolid( SOLID_NONE );
     m_takedamage = DAMAGE_NO;
-    SetClip( kind == MACHINE_HOPPER ? "ground_idle" : "idle_attach" );
+    SetClip( kind == MACHINE_HOPPER ? "ground_idle" : "idle_attach", true );
     if ( !m_bStartDisabled ) SetEnabled( true );
 }
 
@@ -340,7 +340,7 @@ void CAbaddonMachine::Land( bool shock )
     LandingRing( .25f, true );
     EmitSound( AbaddonMachineImpact );
     CBasePlayer *pilot = UTIL_GetLocalPlayer();
-    if ( !pilot || !pilot->IsAlive() ) return;
+    if ( !AbaddonPilotInControl( dynamic_cast<CHL2_Player *>( pilot ) ) ) return;
     const Vector point = pilot->WorldSpaceCenter();
     const Vector center = GetAbsOrigin() + Vector( 0, 0, 9 );
     const float damage = abaddon::HopperImpactDamage( point.DistTo( center ), 68.0f + 252.0f*GetModelScale() );
@@ -453,7 +453,12 @@ void CAbaddonMachine::MachineThink()
     }
     if ( m_iPhase == MACHINE_CHARGE )
     {
-        if ( now >= m_flPhaseAt ) Fire();
+        if ( !AbaddonPilotInControl( dynamic_cast<CHL2_Player *>( UTIL_GetLocalPlayer() ) ) )
+        {
+            RemoveWarning();
+            Hold( now + .5f );
+        }
+        else if ( now >= m_flPhaseAt ) Fire();
         else UpdateWarning();
         return;
     }
@@ -461,7 +466,7 @@ void CAbaddonMachine::MachineThink()
     m_iPhase = MACHINE_IDLE;
     const int kind = Kind();
     CBasePlayer *pilot = UTIL_GetLocalPlayer();
-    if ( !pilot || !pilot->IsAlive() || pilot->WorldSpaceCenter().DistToSqr( GetAbsOrigin() ) > 1300.0f*1300.0f )
+    if ( !AbaddonPilotInControl( dynamic_cast<CHL2_Player *>( pilot ) ) || pilot->WorldSpaceCenter().DistToSqr( GetAbsOrigin() ) > 1300.0f*1300.0f )
     {
         SetClip( kind == MACHINE_HOPPER ? "ground_idle" : "idle_attach" );
         return;
