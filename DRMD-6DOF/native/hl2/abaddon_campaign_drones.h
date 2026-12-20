@@ -103,7 +103,8 @@ void CAbaddonCampaignDrone::Event_Killed( const CTakeDamageInfo &info )
     SetThink( NULL );
     CEffectData spark;
     spark.m_vOrigin = GetAbsOrigin();
-    DispatchEffect( "cball_explode", spark );
+    spark.m_vStart = GetAbsVelocity();
+    DispatchEffect( "AbaddonBreakup", spark );
     BaseClass::Event_Killed( info );
     UTIL_Remove( this );
 }

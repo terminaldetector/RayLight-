@@ -169,6 +169,8 @@ static void AbaddonPrecacheEnemies()
 	for ( int i = 0; i < 3; ++i )
 		CBaseEntity::PrecacheModel( model[i] );
 	CBaseEntity::PrecacheModel( ribbon );
+	CBaseEntity::PrecacheModel( "models/drmd/mount_joint.mdl" );
+	CBaseEntity::PrecacheModel( "models/drmd/mine_hatch.mdl" );
 	CBaseEntity::PrecacheScriptSound( "NPC_CScanner.Alert" );
 	CBaseEntity::PrecacheScriptSound( "Weapon_AR2.Single" );
 }
@@ -226,7 +228,9 @@ void CAbaddonEnemy::Event_Killed( const CTakeDamageInfo &info )
 	SetThink( NULL );
 	CEffectData burst;
 	burst.m_vOrigin = WorldSpaceCenter();
-	DispatchEffect( "cball_explode", burst );
+	burst.m_vStart = m_velocity;
+	burst.m_fFlags = m_role != abaddon_enemy::INTERCEPTOR;
+	DispatchEffect( "AbaddonBreakup", burst );
 	EmitSound( AbaddonPlasmaImpactSound );
 	BaseClass::Event_Killed( info );
 	UTIL_Remove( this );

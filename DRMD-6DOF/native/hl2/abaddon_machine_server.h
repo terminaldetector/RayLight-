@@ -497,7 +497,8 @@ void CAbaddonMachine::Event_Killed( const CTakeDamageInfo &info )
     SetNextThink( gpGlobals->curtime + AbaddonMachineInterval );
     CEffectData effect;
     effect.m_vOrigin = WorldSpaceCenter();
-    DispatchEffect( "cball_explode", effect );
+    effect.m_fFlags = Kind() != MACHINE_COMPACT;
+    DispatchEffect( "AbaddonBreakup", effect );
     EmitSound( AbaddonMachineImpact );
     m_OnDestroyed.FireOutput( info.GetAttacker(), this );
 }

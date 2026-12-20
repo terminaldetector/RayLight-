@@ -2,7 +2,7 @@ diff --git a/src/game/client/hl2/c_basehlplayer.cpp b/src/game/client/hl2/c_base
 index fbc40eb..29c8887 100644
 --- a/src/game/client/hl2/c_basehlplayer.cpp
 +++ b/src/game/client/hl2/c_basehlplayer.cpp
-@@ -5,12 +5,18 @@
+@@ -5,12 +5,19 @@
  // $NoKeywords: $
  //=============================================================================//
  #include "cbase.h"
@@ -18,6 +18,7 @@ index fbc40eb..29c8887 100644
 +#include "effect_dispatch_data.h"
 +#include "hl2/abaddon_mounts.h"
 +#include "abaddon_arsenal_hud.h"
++#include "abaddon_breakup.h"
  
  // memdbgon must be the last include file in a .cpp file!!!
  #include "tier0/memdbgon.h"

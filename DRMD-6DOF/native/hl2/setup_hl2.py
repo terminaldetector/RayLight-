@@ -1,4 +1,4 @@
-"""Apply the Abaddon flight overlay or deploy built SDK modules and the test map."""
+"""Apply the Abaddon HL2 overlay or stage built libraries for the SDK and campaign."""
 
 import argparse
 import filecmp
@@ -12,16 +12,19 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 HEADERS = {
+    "abaddon_breakup.h": "src/game/client/hl2/abaddon_breakup.h",
     "abaddon_campaign.h": "src/game/server/hl2/abaddon_campaign.h",
     "abaddon_campaign_drones.h": "src/game/server/hl2/abaddon_campaign_drones.h",
     "abaddon_phasegate.h": "src/game/server/hl2/abaddon_phasegate.h",
     "abaddon_gate_view.h": "src/game/client/hl2/abaddon_gate_view.h",
     "abaddon_enemy_server.h": "src/game/server/hl2/abaddon_enemy_server.h",
+    "abaddon_enemy_frame.h": "src/game/server/hl2/abaddon_enemy_frame.h",
     "abaddon_support_api.h": "src/game/server/hl2/abaddon_support_api.h",
     "abaddon_support_server.h": "src/game/server/hl2/abaddon_support_server.h",
     "abaddon_flight_view.h": "src/game/client/hl2/abaddon_flight_view.h",
     "abaddon_machine.h": "src/game/server/hl2/abaddon_machine.h",
     "abaddon_machine_server.h": "src/game/server/hl2/abaddon_machine_server.h",
+    "abaddon_reactor_pattern.h": "src/game/server/hl2/abaddon_reactor_pattern.h",
     "abaddon_reactor_server.h": "src/game/server/hl2/abaddon_reactor_server.h",
     "abaddon_flight_input.h": "src/game/client/hl2/abaddon_flight_input.h",
     "abaddon_flight_math.h": "src/game/shared/hl2/abaddon_flight_math.h",
@@ -79,8 +82,8 @@ def patch_sdk(sdk, check_only):
 # material slots from the studio header so a paint/skin change follows the model.
 NATIVE_MODELS = (
     "shot_kinetic", "shot_arcpulse", "mine_plasma", "mine_gravity", "supply",
-    "scanner_player", "mount_pulse", "mount_arc", "mount_joint", "mine_hatch",
-    "interceptor", "assault", "combine_elite", "combine_arc_elite", "shot_rocket", "shot_ion",
+    "mount_pulse", "mount_arc", "mount_joint", "mine_hatch",
+    "interceptor", "assault", "combine_elite", "combine_arc_elite", "shot_rocket",
     "node_dark", "support_reflector", "mount_field", "hopper_v1", "spider_compact", "spider_heavy",
 )
 
@@ -176,9 +179,9 @@ def main():
     patch = commands.add_parser("patch", help="Apply the overlay to a Source SDK checkout")
     patch.add_argument("sdk", type=Path)
     patch.add_argument("--check", action="store_true")
-    package = commands.add_parser("deploy", help="Install the built native test mod")
+    package = commands.add_parser("deploy", help="Stage a separate native mod directory")
     package.add_argument("bins", type=Path, help="Directory with the built client and server binaries")
-    package.add_argument("destination", type=Path, help="New directory under steamapps/sourcemods")
+    package.add_argument("destination", type=Path, help="New mod directory for the chosen profile")
     package.add_argument("--profile", choices=("sdk", "campaign"), default="sdk")
     args = parser.parse_args()
     if args.command == "patch":

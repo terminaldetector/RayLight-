@@ -6,6 +6,8 @@ on:
       - 'DRMD-6DOF/native/hl2/**'
       - 'DRMD-6DOF/descent_scanner/models/drmd/**'
       - 'DRMD-6DOF/descent_scanner/materials/**'
+      - 'DRMD-6DOF/descent_scanner/maps/d6_reactor_escape.bsp'
+      - 'DRMD-6DOF/descent_scanner/maps/d6_rogue_reactor.bsp'
       - '.github/workflows/abaddon-native-win32.yml'
   workflow_dispatch:
 
@@ -180,9 +182,18 @@ jobs:
               throw "${name} does not contain the native arsenal event."
             }
             $data = [Text.Encoding]::ASCII.GetString($image)
-            if (-not $data.Contains('m_nAbaddonMines')) { throw "${name} lacks the mine bay network property." }
+            foreach ($marker in 'm_nAbaddonMines', 'm_flAbaddonDashReady', 'AbaddonBreakup') {
+              if (-not $data.Contains($marker)) { throw "Missing $marker in $name." }
+            }
             if ($name -eq 'server.dll') {
-              foreach ($factory in 'abaddon_flight_mine', 'abaddon_mine_supply', 'abaddon_energy_cloud', 'abaddon_charge_station') {
+              $factories = @(
+                'abaddon_flight_bolt', 'abaddon_flight_mine', 'abaddon_mine_supply', 'abaddon_energy_cloud',
+                'abaddon_charge_station', 'weapon_d6_phasegate', 'npc_abaddon_drone', 'abaddon_drone_director',
+                'abaddon_support', 'npc_abaddon_interceptor', 'npc_abaddon_enforcer', 'npc_abaddon_arc_elite',
+                'abaddon_hopper', 'abaddon_spider_compact', 'abaddon_spider_heavy', 'abaddon_reactor_core',
+                'abaddon_reactor_coolant'
+              )
+              foreach ($factory in $factories) {
                 if (-not $data.Contains($factory)) { throw "Missing $factory in server.dll." }
               }
             }
@@ -198,7 +209,7 @@ jobs:
             source_sdk_revision = $env:ABADDON_SDK_REVISION
             platform = 'windows-i386'
             toolset = 'v143'
-            checks = @('PE32 DLL', 'i386', 'CreateInterface export', 'AbaddonMountShot')
+            checks = @('PE32 DLL', 'i386', 'CreateInterface export', 'AbaddonMountShot', 'AbaddonBreakup', '17 factory names')
             live_client = 'not-run'
           } | ConvertTo-Json | Set-Content -Path (Join-Path $artifact 'BUILD_INFO.json') -Encoding utf8
           $campaign = Join-Path $env:RUNNER_TEMP 'abaddon-hl2-campaign-win32'
