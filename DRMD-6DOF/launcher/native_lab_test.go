@@ -24,7 +24,10 @@ func nativeTestPE(t *testing.T, path string, machine, characteristics uint16, ma
 	binary.LittleEndian.PutUint32(dos[0x3c:], uint32(len(dos)))
 	file.Write(dos)
 	file.WriteString("PE\x00\x00")
-	optional := pe.OptionalHeader32{Magic: 0x10b, NumberOfRvaAndSizes: 16}
+	var optional any = pe.OptionalHeader32{Magic: 0x10b, NumberOfRvaAndSizes: 16}
+	if machine == pe.IMAGE_FILE_MACHINE_AMD64 {
+		optional = pe.OptionalHeader64{Magic: 0x20b, NumberOfRvaAndSizes: 16, Subsystem: pe.IMAGE_SUBSYSTEM_WINDOWS_GUI}
+	}
 	head := pe.FileHeader{
 		Machine: machine, NumberOfSections: 1, SizeOfOptionalHeader: uint16(binary.Size(optional)),
 		Characteristics: characteristics,

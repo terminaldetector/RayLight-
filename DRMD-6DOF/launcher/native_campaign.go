@@ -163,7 +163,14 @@ func describeCampaignBase(inst Installation) string {
 }
 
 func restoreCampaignProgress(current, stage string) error {
-	for _, relative := range []string{"save", "cfg/config.cfg", "cfg/autoexec.cfg"} {
+	// Roll back the shipped controls with the rest of the build while carrying
+	// the pilot's latest saves, key bindings and custom cfg scripts forward.
+	controls := filepath.Join(stage, "cfg", "abaddon_campaign_controls.cfg")
+	defaults, err := os.ReadFile(controls)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	for _, relative := range []string{"save", "cfg"} {
 		source := filepath.Join(current, relative)
 		if _, err := os.Lstat(source); os.IsNotExist(err) {
 			continue
@@ -174,18 +181,12 @@ func restoreCampaignProgress(current, stage string) error {
 		if err := os.RemoveAll(target); err != nil {
 			return err
 		}
-		if relative == "save" {
-			if err := copyTree(source, target); err != nil {
-				return err
-			}
-		} else {
-			if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
-				return err
-			}
-			if err := copyRegular(source, target); err != nil {
-				return err
-			}
+		if err := copyTree(source, target); err != nil {
+			return err
 		}
+	}
+	if defaults != nil {
+		return os.WriteFile(controls, defaults, 0644)
 	}
 	return nil
 }

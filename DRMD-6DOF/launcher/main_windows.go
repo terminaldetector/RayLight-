@@ -41,7 +41,8 @@ var (
 	busy                       bool
 	smokeUI                    bool
 	workResult                 string
-	workErr                    error
+	workUpdate                 string
+	campaignUpdateRoot         string
 	resultMu                   sync.Mutex
 )
 
@@ -67,6 +68,8 @@ const (
 	idRollback     = 204
 	idOpen         = 205
 	idDiagnostics  = 206
+	idUpdate       = 207
+	idRelease      = 208
 	wmFinished     = 0x8001
 )
 
@@ -210,6 +213,15 @@ func setTargetControls() {
 	}
 	showWindow := user32.NewProc("ShowWindow")
 	showWindow.Call(controls[idMaterial], showMaterial)
+	var showUpdate, showRelease uintptr
+	if campaign {
+		showUpdate = 5
+		if campaignUpdateRoot != "" {
+			showRelease = 5
+		}
+	}
+	showWindow.Call(controls[idUpdate], showUpdate)
+	showWindow.Call(controls[idRelease], showRelease)
 	for _, id := range []int{idNativeLabel, idNativePath, idBrowseNative} {
 		showWindow.Call(controls[id], showNative)
 	}
@@ -421,10 +433,20 @@ func action(id int) {
 	if busy {
 		return
 	}
+	if id == idRelease {
+		if selectedTarget() == TargetHL2Campaign && campaignUpdateRoot != "" {
+			shell32.NewProc("ShellExecuteW").Call(mainWindow, uintptr(unsafe.Pointer(wide("open"))), uintptr(unsafe.Pointer(wide(campaignUpdateRoot))), 0, 0, 1)
+		}
+		return
+	}
+	source := bundleRoot
+	if selectedTarget() == TargetHL2Campaign && campaignUpdateRoot != "" {
+		source = campaignUpdateRoot
+	}
 	preferenceErr := savePreferences()
 	i, e := resolveInstallation()
 	if id == idDiagnostics {
-		m, err := LoadManifest(bundleRoot)
+		m, err := LoadManifest(source)
 		msg := fmt.Sprintf("Цель: %s\nСборка: %s\nМатериалы: штатные Source; полноценный PBR отсутствует.\nГрафический клиент игры: здесь не проверен.", selectedTarget(), buildRevision)
 		if e != nil {
 			msg += "\nУстановка: " + e.Error()
@@ -494,14 +516,20 @@ func action(id int) {
 	}
 	o := selectedOptions()
 	setBusy(true)
-	status("Проверка пакета и выбранной установки…")
+	if id == idUpdate {
+		status("Проверка выпусков Abaddon на GitHub, включая бета-версии. Новая сборка будет установлена после проверки SHA-256.")
+	} else {
+		status("Проверка пакета и выбранной установки…")
+	}
 	go func() {
-		var msg string
+		var msg, updated string
 		var err error
 		switch id {
+		case idUpdate:
+			msg, updated, err = updateCampaign(updateClient(), i, filepath.Join(prefsDir(), "updates"), activeGame)
 		case idInstall, idInstallRun:
 			var dest string
-			dest, err = InstallBundle(bundleRoot, i)
+			dest, err = InstallBundle(source, i)
 			if err == nil {
 				msg = "Установлено: " + dest
 			}
@@ -536,7 +564,7 @@ func action(id int) {
 		}
 		logResult(msg)
 		resultMu.Lock()
-		workResult, workErr = msg, err
+		workResult, workUpdate = msg, updated
 		resultMu.Unlock()
 		user32.NewProc("PostMessageW").Call(mainWindow, wmFinished, 0, 0)
 	}()
@@ -562,13 +590,16 @@ func wndProc(hwnd uintptr, msg uint32, w, l uintptr) uintptr {
 			case idBrowse, idBrowseNative:
 				browse(id)
 				refreshNativeAvailability()
-			case idInstallRun, idInstall, idRun, idRollback, idOpen, idDiagnostics:
+			case idInstallRun, idInstall, idRun, idRollback, idOpen, idDiagnostics, idUpdate, idRelease:
 				action(id)
 			}
 		}
 	case wmFinished:
 		resultMu.Lock()
 		s := workResult
+		if workUpdate != "" {
+			campaignUpdateRoot = workUpdate
+		}
 		resultMu.Unlock()
 		setBusy(false)
 		status(s)
@@ -580,7 +611,7 @@ func wndProc(hwnd uintptr, msg uint32, w, l uintptr) uintptr {
 		}
 	case 0x0010: // WM_CLOSE
 		if busy {
-			status("Дождитесь завершения установки или отката.")
+			status("Дождитесь завершения операции.")
 			return 0
 		}
 		if err := savePreferences(); err != nil {
@@ -628,8 +659,10 @@ func buildUI() error {
 	height := int32(-float64(15) * uiScale)
 	font, _, _ = gdi32.NewProc("CreateFontW").Call(uintptr(height), 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, uintptr(unsafe.Pointer(wide("Segoe UI"))))
 	defer gdi32.NewProc("DeleteObject").Call(font)
-	label("HALF-LIFE: ABADDON", 20, 16, 750, 26)
-	label("Локальная установка и запуск · "+buildRevision, 20, 45, 750, 24)
+	label("HALF-LIFE: ABADDON", 20, 16, 345, 26)
+	label("Лаунчер · "+buildRevision, 20, 45, 345, 24)
+	control("BUTTON", "Папка выпуска", idRelease, 380, 25, 165, 33, 0x00010000)
+	control("BUTTON", "Обновить из GitHub", idUpdate, 555, 25, 205, 33, 0x00010000)
 	label("Клиент", 20, 84, 120, 24)
 	combo(idTarget, 145, 80, 425, []string{"Garry’s Mod — игровая сборка", "Half-Life 2 — карты и модели", "HL2 · Кампания и Flight Lab (SDK)", "Кампания HL2 — локальный hl2.exe"}, false)
 	control("BUTTON", "Найти игры", idDetect, 585, 79, 175, 29, 0x00010000)
@@ -666,7 +699,7 @@ func buildUI() error {
 	}
 	detect()
 	if smokeUI {
-		for _, id := range []int{idTarget, idPath, idNativePath, idBrowseNative, idMap, idGraphics, idResolution, idStatus, idInstallRun, idRollback} {
+		for _, id := range []int{idTarget, idPath, idNativePath, idBrowseNative, idMap, idGraphics, idResolution, idStatus, idInstallRun, idRollback, idUpdate, idRelease} {
 			if controls[id] == 0 {
 				return fmt.Errorf("missing control %d", id)
 			}
