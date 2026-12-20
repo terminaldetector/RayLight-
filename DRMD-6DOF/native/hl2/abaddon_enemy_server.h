@@ -4,6 +4,8 @@
 // Included by the HL2 server player translation unit, after cbase.
 #include "ai_basenpc.h"
 #include "beam_shared.h"
+#include "itempents.h"
+#include "recipientfilter.h"
 #include "abaddon_projectile_server.h"
 #include "abaddon_enemy_frame.h"
 #include "effect_dispatch_data.h"
@@ -15,6 +17,10 @@ namespace abaddon_enemy
 enum Role { INTERCEPTOR, ENFORCER, ARC };
 enum Phase { SEARCH, WINDUP, VOLLEY, RECOVER };
 enum Payload { BOLT, ROCKET, PLASMA };
+enum EnforcerMode { CANNONS, MISSILES, RAM, QUAKE };
+static const float ramSpeed = 1335.f;
+static const float ramRadius = 88.f;
+static const float quakeRadius = 430.f;
 
 static const char *const npcClass[] = { "npc_abaddon_interceptor", "npc_abaddon_enforcer", "npc_abaddon_arc_elite" };
 static const char *const model[] = { "models/drmd/interceptor.mdl", "models/drmd/combine_elite.mdl", "models/drmd/combine_arc_elite.mdl" };
@@ -108,6 +114,8 @@ private:
 	abaddon::FlightBasis AimFrame( const Vector &direction, float turnLimit ) const;
 	bool SquadAllows( CBasePlayer *target, float now );
 	void Commit( CBasePlayer *target, const Vector &aim, float now );
+	void BeginEnforcerMove( CBasePlayer *target, float now );
+	void StepEnforcerMove( CBasePlayer *target, float now, float dt );
 	void FireWave( int wave );
 	int BuildWave( int wave, abaddon_enemy::Lane *lanes ) const;
 	bool FireLane( const abaddon_enemy::Lane &lane );
@@ -120,6 +128,8 @@ private:
 	QAngle m_pose;
 	float m_lastStep, m_lastSeen, m_nextObserve, m_readyAt, m_fireAt, m_nextWave;
 	float m_range, m_interval, m_recovery, m_evadeUntil, m_nextEvade, m_bank;
+	float m_nextSpecial;
+	int m_specialCount;
 	int m_role, m_phase, m_mode, m_cycle, m_wave, m_waveCount, m_side;
 	bool m_overheat, m_wantsAttack;
 };
@@ -151,6 +161,8 @@ BEGIN_DATADESC( CAbaddonEnemy )
 	DEFINE_FIELD( m_evadeUntil, FIELD_TIME ),
 	DEFINE_FIELD( m_nextEvade, FIELD_TIME ),
 	DEFINE_FIELD( m_bank, FIELD_FLOAT ),
+	DEFINE_FIELD( m_nextSpecial, FIELD_TIME ),
+	DEFINE_FIELD( m_specialCount, FIELD_INTEGER ),
 	DEFINE_FIELD( m_role, FIELD_INTEGER ),
 	DEFINE_FIELD( m_phase, FIELD_INTEGER ),
 	DEFINE_FIELD( m_mode, FIELD_INTEGER ),
@@ -213,6 +225,7 @@ void CAbaddonEnemy::Spawn()
 	AngleVectors( m_pose, &m_forward, NULL, &m_referenceUp );
 	m_bank = 0;
 	m_lastStep = gpGlobals->curtime;
+	m_nextSpecial = m_lastStep + 2.8f;
 	m_readyAt = m_lastStep + .55f + ( entindex() % 5 ) * .09f;
 	m_phase = SEARCH;
 }
@@ -430,6 +443,122 @@ void CAbaddonEnemy::Warn()
 	EmitSound( "NPC_CScanner.Alert" );
 }
 
+// Keep the same squad turn as a volley. Only the initial probe sees the
+// target position. Both the warning and the moving hull use the saved end.
+void CAbaddonEnemy::BeginEnforcerMove( CBasePlayer *target, float now )
+{
+	using namespace abaddon_enemy;
+	const Vector start = GetAbsOrigin();
+	m_side = m_specialCount % 4 == 2 ? -1 : 1;
+	m_mode = QUAKE;
+	m_aim = start;
+	if ( m_specialCount % 2 == 0 )
+	{
+		Vector direction = target->WorldSpaceCenter() - start;
+		const float distance = VectorNormalize( direction );
+		const Vector goal = start + direction * clamp( distance - 270.f, 180.f, 580.f )
+			+ m_up * 125.f + m_right * ( 138.f * m_side );
+		const Airframe &body = aircraft[ENFORCER];
+		trace_t path;
+		TraceHull( this, NULL, start, goal, Vector( body.radius, body.radius, body.height ),
+			MASK_NPCSOLID_BRUSHONLY, COLLISION_GROUP_NPC, path );
+		if ( !path.startsolid && path.fraction >= .32f )
+		{
+			const Vector stop = path.DidHit() ? path.endpos + path.plane.normal * 13.f : goal;
+			m_aim = start + Limit( stop - start, ramSpeed * .39f );
+			m_mode = RAM;
+		}
+	}
+	++m_specialCount;
+	m_nextSpecial = now + 4.8f;
+	m_velocity.Init();
+	m_phase = WINDUP;
+	m_wantsAttack = false;
+	m_recovery = m_mode == RAM ? 1.55f : 1.60f;
+	const float windup = m_mode == RAM ? .52f : .86f;
+	m_fireAt = now + windup;
+	CBroadcastRecipientFilter recipients;
+	const int beam = modelinfo->GetModelIndex( ribbon );
+	if ( m_mode == RAM )
+	{
+		for ( int i = -1; i <= 1; ++i )
+		{
+			const Vector offset = m_right * ( i * ramRadius );
+			const Vector a = start + offset, b = m_aim + offset;
+			te->BeamPoints( recipients, 0, &a, &b, beam, 0, 0, 0, windup, 4, 4, 0, 0, 255, 104, 49, 215, 0 );
+		}
+	}
+	else
+	{
+		// BeamRingPoint uses diameter. Three slices show the vertical falloff.
+		for ( int level = -1; level <= 1; ++level )
+		{
+			const float height = level * quakeRadius * .65f;
+			const float diameter = 2.f * sqrtf( quakeRadius * quakeRadius - height * height );
+			te->BeamRingPoint( recipients, 0, start + Vector( 0, 0, height ), diameter - 1, diameter,
+				beam, 0, 0, 0, windup, 4, 0, 0, 255, 126, 48, 214, 0 );
+		}
+	}
+	EmitSound( "NPC_CScanner.Alert" );
+}
+
+void CAbaddonEnemy::StepEnforcerMove( CBasePlayer *target, float now, float dt )
+{
+	using namespace abaddon_enemy;
+	if ( now < m_fireAt ) return;
+	if ( AbaddonPilotInControl( dynamic_cast<CHL2_Player *>(target) ) )
+	{
+		const Vector point = target->WorldSpaceCenter();
+		if ( m_mode == RAM )
+		{
+			if ( m_phase == WINDUP ) EmitSound( "Weapon_AR2.Single" );
+			m_phase = VOLLEY;
+			const Vector start = GetAbsOrigin();
+			Vector direction = m_aim - start;
+			const float remaining = VectorNormalize( direction );
+			const float step = MIN( remaining, ramSpeed * dt );
+			const Airframe &body = aircraft[ENFORCER];
+			trace_t path;
+			TraceHull( this, NULL, start, start + direction * step, Vector( body.radius, body.radius, body.height ),
+				MASK_NPCSOLID, COLLISION_GROUP_NPC, path );
+			if ( !path.startsolid )
+			{
+				UTIL_SetOrigin( this, path.endpos );
+				SetSimulationTime( now );
+				if ( ( path.m_pEnt == target || CalcDistanceToLineSegment( point, start, path.endpos ) <= ramRadius )
+					&& Clear( this, start, point, target ) )
+				{
+					CTakeDamageInfo hit( this, this, 39, DMG_CRUSH );
+					hit.SetDamageForce( direction * ramSpeed * 4 );
+					hit.SetDamagePosition( point );
+					target->TakeDamage( hit );
+				}
+				else if ( !path.DidHit() && step < remaining ) return;
+			}
+		}
+		else
+		{
+			EmitSound( AbaddonPlasmaImpactSound );
+			UTIL_ScreenShake( m_aim, 7, 120, .5f, quakeRadius, SHAKE_START, true );
+			Vector direction = point - m_aim;
+			const float distance = VectorNormalize( direction );
+			if ( distance < quakeRadius && Clear( this, m_aim, point, target ) )
+			{
+				const float strength = 1.f - distance / quakeRadius;
+				CTakeDamageInfo hit( this, this, 9 + 46 * strength, DMG_BLAST );
+				hit.SetDamageForce( direction * (6200 * strength) );
+				hit.SetDamagePosition( point );
+				target->TakeDamage( hit );
+				if ( static_cast<CHL2_Player *>(target)->IsAbaddonFlightEnabled() )
+					target->ApplyAbsVelocityImpulse( direction * (360 + 630 * strength) );
+			}
+		}
+	}
+	// A hit, an obstacle or reaching the end of the lane ends this turn.
+	m_phase = RECOVER;
+	m_readyAt = now + m_recovery;
+}
+
 void CAbaddonEnemy::Commit( CBasePlayer *target, const Vector &aim, float now )
 {
 	using namespace abaddon_enemy;
@@ -441,6 +570,11 @@ void CAbaddonEnemy::Commit( CBasePlayer *target, const Vector &aim, float now )
 	m_right = SourceVector( attack.right );
 	m_up = SourceVector( attack.up );
 	m_wave = 0;
+	if ( m_role == ENFORCER && now >= m_nextSpecial )
+	{
+		BeginEnforcerMove( target, now );
+		return;
+	}
 	if ( m_role == ARC && !m_overheat && m_iHealth <= GetMaxHealth() * .42f )
 	{
 		m_overheat = true;
@@ -561,6 +695,11 @@ void CAbaddonEnemy::Tactics()
 	Vector facing = m_forward;
 	if ( m_phase == WINDUP || m_phase == VOLLEY )
 	{
+		if ( m_role == ENFORCER && m_mode >= RAM )
+		{
+			StepEnforcerMove( target, now, dt );
+			return;
+		}
 		facing = m_aim - GetAbsOrigin();
 		if ( m_role == INTERCEPTOR )
 		{
@@ -610,7 +749,9 @@ void CAbaddonEnemy::Tactics()
 			desired = direction * clamp( ( distance - body.standoff ) * 1.4f, -body.speed, body.speed )
 				+ right * ( body.sideSpeed * cosf( turn ) ) + up * ( body.liftSpeed * sinf( turn ) );
 			facing = direction;
-			m_wantsAttack = now >= m_evadeUntil && target && distance > 180.0f && distance < 1180.0f &&
+			const bool special = m_role == ENFORCER && now >= m_nextSpecial;
+			const bool inRange = special ? distance < 1650.f : distance > 180.f && distance < 1180.f;
+			m_wantsAttack = now >= m_evadeUntil && target && inRange &&
 				DotProduct( direction, m_forward ) > .55f && now >= m_readyAt;
 			if ( m_wantsAttack && SquadAllows( target, now ) && Observe() == target )
 			{
@@ -618,7 +759,8 @@ void CAbaddonEnemy::Tactics()
 				Vector aim = m_seen;
 				if ( Clear( this, WorldSpaceCenter(), aim + lead, target ) )
 					aim += lead;
-				Commit( target, aim, now );
+				Commit( target, special ? m_seen : aim, now );
+				if ( special ) return;
 			}
 		}
 		else
