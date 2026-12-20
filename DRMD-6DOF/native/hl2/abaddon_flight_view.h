@@ -4,6 +4,8 @@
 // Included by viewrender.cpp in the single-player HL2 client.
 #include "baseclientrendertargets.h"
 #include "c_basecombatweapon.h"
+#include "hl2/abaddon_mounts.h"
+#include "tier2/beamsegdraw.h"
 #include "hl2/c_basehlplayer.h"
 #include "engine/ivmodelinfo.h"
 #include "igamesystem.h"
@@ -20,7 +22,13 @@ static ConVar abaddon_cockpit_spread( "abaddon_cockpit_spread", "0.90", FCVAR_AR
 	"Side mount offset as a fraction of half the view width", true, 0.60f, true, 1.15f );
 static ConVar abaddon_cockpit_top( "abaddon_cockpit_top", "0.93", FCVAR_ARCHIVE,
 	"Upper mount offset as a fraction of half the view height", true, 0.60f, true, 1.15f );
+static ConVar abaddon_chase( "abaddon_chase", "0", FCVAR_ARCHIVE, "Follow the scanner in flight" );
 static int s_rearFrame = -1;
+static int s_chaseFrame = -1;
+static Vector s_pilotEye;
+static Vector s_chaseOrigin;
+static const char *const scannerModel = "models/combine_scanner.mdl";
+static const char *const striderGun = "models/gibs/strider_weapon.mdl";
 
 static C_BaseHLPlayer *FlightViewPilot( const CViewSetup &view )
 {
@@ -28,6 +36,44 @@ static C_BaseHLPlayer *FlightViewPilot( const CViewSetup &view )
 		return NULL;
 	C_BaseHLPlayer *pilot = dynamic_cast<C_BaseHLPlayer *>( C_BasePlayer::GetLocalPlayer() );
 	return pilot && pilot->IsAbaddonFlightEnabled() && pilot->CanAbaddonFly() ? pilot : NULL;
+}
+
+bool IsUsingPhaseGate( const C_BaseHLPlayer *pilot )
+{
+	C_BaseCombatWeapon *weapon = pilot->GetActiveWeapon();
+	return weapon && FStrEq( weapon->GetName(), "weapon_d6_phasegate" );
+}
+
+// SetUpViews still owns the player's unmodified eye and input angles. Only
+// move the rendering origin, before Source computes visibility and matrices.
+void ApplyChaseView( CViewSetup &view )
+{
+	s_chaseFrame = -1;
+	if ( !abaddon_chase.GetBool() || C_BasePlayer::ShouldDrawLocalPlayer() )
+		return;
+	C_BaseHLPlayer *pilot = FlightViewPilot( view );
+	if ( !pilot || IsUsingPhaseGate( pilot ) || modelinfo->GetModelIndex( scannerModel ) <= 0 )
+		return;
+
+	Vector forward, up;
+	AngleVectors( view.angles, &forward, NULL, &up );
+	const Vector pivot = pilot->WorldSpaceCenter();
+	const Vector wanted = pivot - forward * 138.0f + up * 44.0f;
+	// A swept box keeps the near plane away from doors and moving props. If
+	// the space behind us is shorter than the hull, keep the cockpit view.
+	trace_t obstruction;
+	const Vector margin( 8, 8, 8 );
+	UTIL_TraceHull( pivot, wanted, -margin, margin, MASK_SOLID, pilot, COLLISION_GROUP_NONE, &obstruction );
+	if ( obstruction.startsolid || obstruction.allsolid || obstruction.endpos.DistToSqr( pivot ) < 58 * 58 )
+		return;
+	s_pilotEye = view.origin;
+	view.origin = s_chaseOrigin = obstruction.endpos;
+	s_chaseFrame = gpGlobals->framecount;
+}
+
+static bool ChaseActive( const CViewSetup &view )
+{
+	return s_chaseFrame == gpGlobals->framecount && view.origin.DistToSqr( s_chaseOrigin ) < 0.01f;
 }
 
 class CAbaddonClientRenderTargets : public CBaseClientRenderTargets
@@ -71,6 +117,8 @@ static bool RearView( const CViewSetup &main, CViewSetup &rear, ITexture *&targe
 		return false;
 
 	rear = main;
+	if ( ChaseActive( main ) )
+		rear.origin = s_pilotEye;
 	rear.x = rear.m_nUnscaledX = 0;
 	rear.y = rear.m_nUnscaledY = 0;
 	rear.width = rear.m_nUnscaledWidth = target->GetActualWidth();
@@ -108,15 +156,16 @@ public:
 
 	virtual void LevelShutdownPreEntity()
 	{
-		for ( int i = 0; i < ARRAYSIZE( m_mounts ); ++i )
+		for ( int i = 0; i < ARRAYSIZE( m_models ); ++i )
 		{
-			C_BaseAnimating *model = m_mounts[i].Get();
+			C_BaseAnimating *model = m_models[i].Get();
 			if ( model )
 				model->Release();
-			m_mounts[i] = NULL;
+			m_models[i] = NULL;
 		}
+		m_flash.Shutdown();
 		ResetRecoil();
-		s_rearFrame = -1;
+		s_rearFrame = s_chaseFrame = -1;
 	}
 
 	void Fired( int mount )
@@ -125,48 +174,98 @@ public:
 			m_lastFired[mount] = gpGlobals->curtime;
 	}
 
-	void Draw( const CViewSetup &view, int plasmaMount )
+	void Draw( const CViewSetup &view, C_BaseHLPlayer *pilot, bool chase )
 	{
-		const float aspect = view.m_flAspectRatio > 0.1f ? view.m_flAspectRatio
-			: static_cast<float>( view.width ) / MAX( view.height, 1 );
-		const float depth = 26.0f;
-		const float halfWidth = depth * tanf( DEG2RAD( clamp( view.fov, 30.0f, 115.0f ) * 0.5f ) );
-		const float halfHeight = halfWidth / aspect;
-		const float spread = abaddon_cockpit_spread.GetFloat();
-		const float sideways[] = { -spread, spread, 0.0f, 0.17f };
-		const float heights[] = { -0.39f, -0.39f, abaddon_cockpit_top.GetFloat(), -0.91f };
 		Vector forward, right, top;
 		AngleVectors( view.angles, &forward, &right, &top );
+		const Vector center = pilot->WorldSpaceCenter();
+		if ( chase )
+		{
+			C_BaseAnimating *body = GetPart( MountCount, scannerModel, 1.6f );
+			if ( !body ) return;
+			// Scanner eye faces model -Y. Rotate around the rolled local up axis.
+			QAngle hullAngles;
+			VectorAngles( -right, top, hullAngles );
+			body->FrameAdvance( gpGlobals->frametime );
+			DrawPart( body, center, hullAngles );
+		}
 
-		// Static mount MDLs were compiled with their nose along local +Y.
+		const float aspect = view.m_flAspectRatio > 0.1f ? view.m_flAspectRatio
+			: static_cast<float>( view.width ) / MAX( view.height, 1 );
+		const float halfWidth = 26.0f * tanf( DEG2RAD( clamp( view.fov, 30.0f, 115.0f ) * 0.5f ) );
+		const float halfHeight = halfWidth / aspect;
+		const float spread = abaddon_cockpit_spread.GetFloat();
+		const float sideways[] = { -spread, spread, 0.0f, 0.0f };
+		const float heights[] = { -0.39f, -0.39f, abaddon_cockpit_top.GetFloat(), -0.91f };
+		// Abaddon mount models face +Y. The lower Strider barrel faces +X.
 		QAngle modelAngles;
 		VectorAngles( right, top, modelAngles );
-		for ( int i = 0; i < ARRAYSIZE( m_mounts ); ++i )
+		for ( int i = 0; i < MountCount; ++i )
 		{
-			const bool plasma = i == plasmaMount;
-			C_BaseAnimating *model = GetMount( i, plasma );
-			if ( !model )
-				continue;
+			const bool plasma = i == pilot->GetAbaddonPlasmaMount();
+			const bool lower = i == 3 && modelinfo->GetModelIndex( striderGun ) > 0;
+			const char *path = lower ? striderGun : ( plasma ? "models/drmd/mount_arc.mdl" : "models/drmd/mount_pulse.mdl" );
+			const float scale = lower ? 0.55f : ( chase ? 1.0f : 0.66f );
+			C_BaseAnimating *part = GetPart( i, path, scale );
+			if ( !part ) continue;
 			const float age = gpGlobals->curtime - m_lastFired[i];
 			const float recoil = age >= 0.0f && age < 0.14f
 				? ( plasma ? 1.8f : 1.05f ) * (1.0f - age / 0.14f) : 0.0f;
-			model->SetAbsOrigin( view.origin + forward*(depth-recoil)
-				+ right*(halfWidth*sideways[i]) + top*(halfHeight*heights[i]) );
-			model->SetAbsAngles( modelAngles );
-			model->InvalidateBoneCache();
-			model->DrawModel( STUDIO_RENDER );
+
+			Vector socket;
+			if ( chase )
+			{
+				const Vec3 offset = MountOffset( i );
+				socket = center + forward * offset.x + right * offset.y + top * offset.z;
+			}
+			else if ( lower )
+			{
+				// d6_wepview.lua STRIDER_CENTER. Follow the actual viewmodel FOV.
+				socket = view.origin + forward * 27.0f - top * (halfHeight * 0.96f);
+			}
+			else
+			{
+				socket = view.origin + forward * 26.0f
+					+ right * (halfWidth * sideways[i]) + top * (halfHeight * heights[i]);
+			}
+			socket -= forward * recoil;
+			DrawPart( part, socket, lower ? view.angles : modelAngles );
+			if ( lower && age >= 0.0f && age < 0.055f )
+			{
+				Vector mins, maxs;
+				modelinfo->GetModelBounds( part->GetModel(), mins, maxs );
+				DrawFlash( socket + forward * (maxs.x * scale + 1.0f), plasma, age );
+			}
 		}
 	}
 
 private:
-	C_BaseAnimating *GetMount( int slot, bool plasma )
+	static void DrawPart( C_BaseAnimating *model, const Vector &position, const QAngle &angles )
 	{
-		const char *path = plasma ? "models/drmd/mount_arc.mdl" : "models/drmd/mount_pulse.mdl";
-		const int index = modelinfo->GetModelIndex( path );
-		if ( index < 0 )
-			return NULL;
+		model->SetAbsOrigin( position );
+		model->SetAbsAngles( angles );
+		model->InvalidateBoneCache();
+		model->DrawModel( STUDIO_RENDER );
+	}
 
-		C_BaseAnimating *model = m_mounts[slot].Get();
+	void DrawFlash( const Vector &origin, bool plasma, float age )
+	{
+		if ( !m_flash.IsValid() )
+			m_flash.Init( "sprites/light_glow02_add", TEXTURE_GROUP_CLIENT_EFFECTS );
+		if ( !m_flash.IsValid() || m_flash->IsErrorMaterial() ) return;
+		CMatRenderContextPtr context( materials );
+		context->Bind( m_flash );
+		const color32 blue = { 96, 220, 255, 215 };
+		const color32 amber = { 255, 180, 90, 215 };
+		const float size = ( plasma ? 11.0f : 8.0f ) * ( 1.0f - age / 0.055f );
+		DrawSprite( origin, size, size, plasma ? blue : amber );
+	}
+
+	C_BaseAnimating *GetPart( int slot, const char *path, float scale )
+	{
+		const int index = modelinfo->GetModelIndex( path );
+		if ( index <= 0 ) return NULL;
+		C_BaseAnimating *model = m_models[slot].Get();
 		if ( !model )
 		{
 			model = new C_BaseAnimating;
@@ -176,13 +275,19 @@ private:
 				return NULL;
 			}
 			model->AddEffects( EF_NODRAW | EF_NOSHADOW );
-			model->SetModelScale( 0.66f );
-			m_mounts[slot] = model;
+			if ( slot == MountCount )
+			{
+				const int idle = model->LookupSequence( "idle" );
+				model->ResetSequence( idle >= 0 ? idle : 0 );
+				model->SetPlaybackRate( 1.0f );
+			}
+			m_models[slot] = model;
 		}
 		else if ( model->GetModelIndex() != index )
 		{
 			model->SetModel( path );
 		}
+		if ( model->GetModelScale() != scale ) model->SetModelScale( scale );
 		return model;
 	}
 
@@ -192,8 +297,9 @@ private:
 			m_lastFired[i] = -1.0f;
 	}
 
-	CHandle<C_BaseAnimating> m_mounts[4];
-	float m_lastFired[4];
+	CHandle<C_BaseAnimating> m_models[MountCount + 1];
+	float m_lastFired[MountCount];
+	CMaterialReference m_flash;
 };
 
 static CAbaddonCockpit s_abaddonCockpit;
@@ -203,10 +309,12 @@ void MountViewFired( int mount )
 	s_abaddonCockpit.Fired( mount );
 }
 
-bool IsUsingPhaseGate( const C_BaseHLPlayer *pilot )
+static void DrawChaseScanner( const CViewSetup &view )
 {
-	C_BaseCombatWeapon *weapon = pilot->GetActiveWeapon();
-	return weapon && FStrEq( weapon->GetName(), "weapon_d6_phasegate" );
+	if ( !ChaseActive( view ) ) return;
+	C_BaseHLPlayer *pilot = FlightViewPilot( view );
+	if ( pilot && !IsUsingPhaseGate( pilot ) )
+		s_abaddonCockpit.Draw( view, pilot, true );
 }
 
 static bool DrawFlightCockpit( const CViewSetup &view )
@@ -214,8 +322,8 @@ static bool DrawFlightCockpit( const CViewSetup &view )
 	C_BaseHLPlayer *pilot = FlightViewPilot( view );
 	if ( !pilot || IsUsingPhaseGate( pilot ) )
 		return false;
-	if ( abaddon_cockpit.GetBool() )
-		s_abaddonCockpit.Draw( view, pilot->GetAbaddonPlasmaMount() );
+	if ( abaddon_cockpit.GetBool() && !ChaseActive( view ) )
+		s_abaddonCockpit.Draw( view, pilot, false );
 	return true;
 }
 } // namespace abaddon
