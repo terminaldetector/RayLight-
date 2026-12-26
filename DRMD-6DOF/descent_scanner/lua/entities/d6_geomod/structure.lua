@@ -18,14 +18,18 @@ local function contact(a,b)
 end
 
 return function()
-    local parts = {}
+    local parts, panes = {}, {}
     for _,e in ipairs(ents.FindByClass("d6_geomod")) do
-        if not e:IsMarkedForDeletion() and not e.Falling and e.GeoRole ~= 3 and e:GetGeoFinish() ~= 8
+        if not e:IsMarkedForDeletion() and not e.Falling and e.GeoRole ~= 3
             and (e.GeoCircuit or 0) == 0 then
             local half, pos = e:GetGeoSize()*.5, e:GetPos()
             local item = {lo=pos-half, hi=pos+half, fixed=e.GeoRole~=1, ent=e}
-            item.parent = item
-            parts[#parts+1] = item
+            if e:GetGeoFinish()==8 then
+                if e.GeoRole==1 then panes[#panes+1] = item end
+            else
+                item.parent = item
+                parts[#parts+1] = item
+            end
         end
     end
     table.sort(parts,function(a,b) return a.lo.x < b.lo.x end)
@@ -43,5 +47,14 @@ return function()
     end
     for _,part in ipairs(parts) do
         if not root(part).fixed then part.ent:Drop() end
+    end
+    -- Glass can lose its frame but cannot support neighbouring pieces.
+    for _,pane in ipairs(panes) do
+        local framed = false
+        for _,part in ipairs(parts) do
+            if part.lo.x>pane.hi.x then break end
+            if root(part).fixed and contact(pane,part) then framed = true break end
+        end
+        if not framed then pane.ent:Shatter() end
     end
 end

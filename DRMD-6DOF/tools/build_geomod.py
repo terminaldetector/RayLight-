@@ -78,11 +78,6 @@ def build_map():
 
 
 def build_panel():
-    # VTF 7.2 RGBA8888, complete mip chain. Riveted, recessed 128-unit tiles.
-    header = bytearray(80)
-    struct.pack_into("<4sIIIHHIHH", header, 0, b"VTF\0", 7, 2, 80, 128, 128, 0, 1, 0)
-    struct.pack_into("<3f", header, 32, .62, .62, .62)
-    struct.pack_into("<fIBIBBH", header, 48, 1., 0, 8, 0xffffffff, 0, 0, 1)
     pixels = []
     for y in range(128):
         for x in range(128):
@@ -96,6 +91,41 @@ def build_panel():
             elif v in (16, 17) and 30 <= u <= 50:
                 value = 148
             pixels.append(value)
+    write_tile("panel", pixels)
+
+
+def build_fracture():
+    # Periodic cellular cracks with a pale lip on the light-facing side.
+    from random import Random
+    rng = Random(1673)
+    seeds = {(x,y):(rng.randint(2,14),rng.randint(2,14),rng.randint(105,181))
+             for x in range(8) for y in range(8)}
+    pixels = []
+    for y in range(128):
+        for x in range(128):
+            distances = []
+            for j in range(y//16-1, y//16+2):
+                for i in range(x//16-1, x//16+2):
+                    u,v,shade = seeds[i%8,j%8]
+                    dx,dy = x-16*i-u, y-16*j-v
+                    distances.append(((dx*dx+dy*dy)**.5, dx+dy, shade))
+            distances.sort()
+            d, slope, value = distances[0]
+            edge = distances[1][0]-d
+            if edge < 1.2:
+                value = 45
+            elif edge < 3.3:
+                value += 42 if slope < 0 else -39
+            pixels.append(value+rng.randint(-21,21))
+    write_tile("fracture", pixels)
+
+
+def write_tile(name, pixels):
+    # VTF 7.2 RGBA8888, complete mip chain. 128-unit tiles.
+    header = bytearray(80)
+    struct.pack_into("<4sIIIHHIHH", header, 0, b"VTF\0", 7, 2, 80, 128, 128, 0, 1, 0)
+    struct.pack_into("<3f", header, 32, .62, .62, .62)
+    struct.pack_into("<fIBIBBH", header, 48, 1., 0, 8, 0xffffffff, 0, 0, 1)
     levels = []
     n = 128
     while n:
@@ -103,9 +133,10 @@ def build_panel():
         pixels = [sum(pixels[(y+j)*n+x+i] for i in (0, 1) for j in (0, 1))//4
                   for y in range(0, n-1, 2) for x in range(0, n-1, 2)]
         n //= 2
-    (ART / "materials/drmd/geomod_panel.vtf").write_bytes(header + b"".join(reversed(levels)))
+    (ART / f"materials/drmd/geomod_{name}.vtf").write_bytes(header + b"".join(reversed(levels)))
 
 
 if __name__ == "__main__":
     build_map()
     build_panel()
+    build_fracture()

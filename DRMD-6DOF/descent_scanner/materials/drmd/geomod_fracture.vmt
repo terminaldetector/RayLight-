@@ -1,0 +1,6 @@
+"UnlitGeneric"
+{
+    "$basetexture" "drmd/geomod_fracture"
+    "$vertexcolor" "1"
+    "$nocull" "1"
+}

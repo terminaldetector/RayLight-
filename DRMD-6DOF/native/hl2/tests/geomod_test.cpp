@@ -12,7 +12,38 @@ static bool Contains(const GeoBox &b, int x, int y, int z)
 
 int main()
 {
+    using abaddon::GeoPiece;
     using abaddon::GeoSupport;
+    GeoPiece slab = {{{0,0,0},{64,32,32}}, 1,2,0,0,0,false};
+    GeoPiece left = slab.Slice({{0,0,0},{32,32,32}});
+    GeoPiece right = slab.Slice({{32,0,0},{64,32,32}});
+    assert(left.scars == 2 && right.scars == 1);
+    GeoPiece pair[] = {right,left};
+    assert(GeoPiece::Compact(pair,2)==1 && pair[0].scars==0 && pair[0].bounds.hi[0]==64);
+    GeoPiece above = slab.Slice({{0,0,16},{64,32,32}});
+    assert(above.support==1 && above.scars==16);
+    assert(!left.Join(above,0));
+    GeoPiece different = right;
+    different.finish = 2;
+    assert(!left.Join(different,0));
+    different = right;
+    different.circuit = 1;
+    assert(!left.Join(different,0));
+    different = right;
+    different.placed = true;
+    assert(!left.Join(different,0));
+    different = right;
+    different.bounds.lo[0] += 16;
+    assert(!left.Join(different,0)); // Never fill a carved channel.
+    different = right;
+    different.bounds.lo[1] += 16;
+    assert(!left.Join(different,0)); // A partial face leaves an L.
+    different = slab;
+    different.bounds.lo[2] = 32;
+    different.bounds.hi[2] = 64;
+    different.original = -1;
+    assert(!slab.Join(different,2)); // Preserve both foundations.
+
     GeoSupport bridge[] = {
         {{{0,0,0},{16,16,64}},0,0,true},
         {{{64,0,0},{80,16,64}},1,0,true},

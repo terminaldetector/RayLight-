@@ -9,6 +9,7 @@ ENT.RenderGroup = RENDERGROUP_BOTH
 function ENT:SetupDataTables()
     self:NetworkVar("Vector", 0, "GeoSize")
     self:NetworkVar("Int", 0, "GeoFinish")
+    self:NetworkVar("Int", 1, "GeoScars")
 end
 
 function ENT:CanTool() return false end

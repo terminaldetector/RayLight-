@@ -3,6 +3,9 @@ AddCSLuaFile("shared.lua")
 include("shared.lua")
 
 local resolve = include("structure.lua")
+local excavate = include("excavation.lua")
+local stats = {joins=0, refused=0}
+local structureDirty = false
 local function snap(v) return math.floor(v/16+0.5)*16 end
 local function grid(p) return Vector(snap(p.x), snap(p.y), snap(p.z)) end
 
@@ -23,6 +26,7 @@ function ENT:Initialize()
     self:SetModel("models/drmd/shot_kinetic.mdl")
     self:DrawShadow(false)
     self:SetGeoSize(size)
+    self:SetGeoScars(self.GeoCutFaces or 0)
     self:SetGeoFinish(math.Clamp(self.GeoMaterial or 0, 0, 15))
     self:SetUseType(SIMPLE_USE)
     if self.GeoRole == 3 then
@@ -84,43 +88,12 @@ function ENT:Think()
     local tr = util.TraceHull({start=pos,endpos=pos+self.Drift*dt,mins=-half,maxs=half,
         filter=self,mask=MASK_SOLID,collisiongroup=COLLISION_GROUP_DEBRIS})
     self:SetPos(tr.HitPos)
-    if tr.Hit or CurTime()-self.Falling>3 then self:Shatter() return end
+    if IsValid(tr.Entity) and tr.Entity:GetClass()=="d6_geomod" and tr.Entity:GetGeoFinish()==8
+        and not tr.Entity:IsMarkedForDeletion() then
+        tr.Entity:Shatter()
+    elseif tr.Hit or CurTime()-self.Falling>3 then self:Shatter() return end
     self:NextThink(CurTime()+.04)
     return true
-end
-
--- Same three horizontal bands as abaddon_geomod_cut.h. Only touched volumes
--- are replaced. All output boxes are disjoint, including at floor seams.
-local function carve(ent, p, radius, plan)
-    local h = ent:GetGeoSize()*0.5
-    local a, b = ent:GetPos()-h, ent:GetPos()+h
-    local base = a.z
-    local mid = radius < 48 and radius or snap(radius*0.625)
-    local edges = {p.z-radius, p.z-mid, p.z+mid, p.z+radius}
-    local changed = false
-    local function add(x0, y0, z0, x1, y1, z1)
-        if x1 <= x0 or y1 <= y0 or z1 <= z0 then return end
-        plan[#plan+1] = {pos=Vector((x0+x1)/2, (y0+y1)/2, (z0+z1)/2),
-            size=Vector(x1-x0,y1-y0,z1-z0), finish=ent:GetGeoFinish(), group=ent.GeoGroup,
-            role=(ent.GeoRole==2 and z0~=base) and 1 or ent.GeoRole, circuit=ent.GeoCircuit}
-    end
-    for i = 1, 3 do
-        local w = i == 2 and radius or mid
-        local x0, x1 = math.max(a.x,p.x-w), math.min(b.x,p.x+w)
-        local y0, y1 = math.max(a.y,p.y-w), math.min(b.y,p.y+w)
-        local z0, z1 = math.max(a.z,edges[i]), math.min(b.z,edges[i+1])
-        if x0 < x1 and y0 < y1 and z0 < z1 then
-            changed = true
-            add(a.x,a.y,a.z,b.x,b.y,z0)
-            add(a.x,a.y,z0,x0,b.y,z1)
-            add(x1,a.y,z0,b.x,b.y,z1)
-            add(x0,a.y,z0,x1,y0,z1)
-            add(x0,y1,z0,x1,b.y,z1)
-            a.z = z1
-        end
-    end
-    if changed then add(a.x,a.y,a.z,b.x,b.y,b.z) end
-    return changed
 end
 
 local function spawn(piece)
@@ -129,45 +102,10 @@ local function spawn(piece)
     e:SetPos(piece.pos)
     e.GeoDimensions, e.GeoMaterial, e.GeoGroup = piece.size, piece.finish, piece.group
     e.GeoRole, e.GeoCircuit = piece.role, piece.circuit
+    e.GeoCutFaces = piece.scars
     e:Spawn()
     if not IsValid(e) or e:IsMarkedForDeletion() then return end
     return e
-end
-
-local function excavate(point, radius)
-    local retire, plan = {}, {}
-    local total = 0
-    for _, e in ipairs(ents.FindByClass("d6_geomod")) do
-        if not e:IsMarkedForDeletion() then
-            total = total+1
-            local mat = e:GetGeoFinish()
-            if not e.Falling and e.GeoRole ~= 3 and mat ~= 10 and mat ~= 11 and mat ~= 12 then
-                if mat == 8 then
-                    if carve(e, point, radius, {}) then e:Shatter() end
-                elseif carve(e, point, radius, plan) then retire[#retire+1] = e end
-            end
-        end
-    end
-    if #retire == 0 or total-#retire+#plan > 768 or ents.GetEdictCount()+#plan >= 7800 then return end
-    local created = {}
-    for _, piece in ipairs(plan) do
-        local e = spawn(piece)
-        if not e then
-            for _, rollback in ipairs(created) do rollback:Remove() end
-            return
-        end
-        created[#created+1] = e
-    end
-    for _, e in ipairs(retire) do
-        e:SetNotSolid(true)
-        e:Remove()
-    end
-    local dust = EffectData()
-    dust:SetOrigin(point)
-    dust:SetNormal(vector_up)
-    dust:SetScale(radius/48)
-    util.Effect("ThumperDust", dust)
-    return true
 end
 
 -- Coalesce Source damage callbacks from the same explosion. Wait until all
@@ -181,21 +119,30 @@ local function queue(pos, radius)
         pending[key].radius = math.max(pending[key].radius, snap(radius))
     elseif #order < 32 then
         pending[key] = {point=point, radius=snap(radius)}
-        order[#order+1] = key
+        order[#order+1] = pending[key]
     end
 end
 
 hook.Add("Tick", "D6_GeoExcavate", function()
-    if #order == 0 then return end
-    local hits, keys = pending, order
+    if #order == 0 and not structureDirty then return end
+    local hits = order
     pending, order = {}, {}
-    local dirty = false
-    for _, key in ipairs(keys) do
-        if excavate(hits[key].point, hits[key].radius) then dirty = true end
-    end
-    if dirty then resolve() end
+    if (#hits>0 and excavate(hits, spawn, stats)) or structureDirty then resolve() end
+    structureDirty = false
 end)
-hook.Add("PreCleanupMap", "D6_GeoReset", function() pending, order = {}, {} end)
+hook.Add("PreCleanupMap", "D6_GeoReset", function()
+    pending, order, structureDirty = {}, {}, false
+    stats.joins, stats.refused = 0, 0
+end)
+
+concommand.Add("d6_geomod_status", function(ply)
+    local pieces = ents.FindByClass("d6_geomod")
+    local placed = 0
+    for _,e in ipairs(pieces) do if e.GeoGroup then placed = placed+1 end end
+    local message = string.format("ABADDON_GEOMOD pieces=%d placed=%d edicts=%d joins=%d refused=%d",
+        #pieces, placed, ents.GetEdictCount(), stats.joins, stats.refused)
+    if IsValid(ply) then ply:PrintMessage(HUD_PRINTCONSOLE,message) else print(message) end
+end)
 
 hook.Add("D6_GeoBlast", "D6_GeoExcavate", function(point, damage, radius)
     if damage <= 0 or radius <= 0 or not ents.FindByClass("d6_geomod")[1] then return end
@@ -234,7 +181,7 @@ concommand.Add("d6_geomod_wall", function(ply)
     undo.Create("GeoMod")
     undo.AddFunction(function()
         for _, part in ipairs(ents.FindByClass("d6_geomod")) do
-            if part.GeoGroup == group then part:Remove() end
+            if part.GeoGroup == group then part:Remove() structureDirty = true end
         end
     end)
     undo.SetPlayer(ply)
