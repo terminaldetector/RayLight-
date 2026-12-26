@@ -514,7 +514,7 @@ index ff077ea..1735099 100644
  	UpdateChapterRestrictions( pMapName );
  
 diff --git a/src/game/server/hl2/hl2_player.cpp b/src/game/server/hl2/hl2_player.cpp
-index e7583f5..9ef96d8 100644
+index e7583f5..5233732 100644
 --- a/src/game/server/hl2/hl2_player.cpp
 +++ b/src/game/server/hl2/hl2_player.cpp
 @@ -13,6 +13,7 @@
@@ -1017,8 +1017,8 @@ index e7583f5..9ef96d8 100644
 +		if ( !( buttons & mountButtons[i] ) || ( plasma && !feed.Ready( now ) ) || !cycle.BeginAttempt( now ) )
 +			continue;
 +
-+		const bool rocket = plasma && i == 2 && d6_geomod_rockets.GetBool() &&
-+			FStrEq( STRING( gpGlobals->mapname ), "d6_geomod" );
++		const bool rocket = plasma && i == 2 && ( d6_geomod_rockets.GetInt() == 2 ||
++			( d6_geomod_rockets.GetInt() == 1 && FStrEq( STRING( gpGlobals->mapname ), "d6_geomod" ) ) );
 +		const AbaddonBoltSpec demolition = {ABADDON_BOLT_ROCKET, 0.f, 112.f, 192.f, 5.f, abaddon::MountRange, 5.f};
 +		const AbaddonBoltSpec &spec = rocket ? demolition : plasma ? plasmaBolt : kinetic;
 +		const int socket = plasma ? 0 : cycle.socket;

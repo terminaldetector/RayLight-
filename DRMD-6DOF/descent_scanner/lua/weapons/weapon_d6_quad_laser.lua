@@ -90,8 +90,8 @@ function SWEP:PrimaryAttack()
         })
         hitPos[i] = tr.HitPos
 
-        if IsValid(tr.Entity) and (tr.Entity:IsNPC() or tr.Entity:IsPlayer()) then
-            D6_Wep.DirectDamage(owner, owner, tr.Entity, BEAM_DMG, dc.dmgType, dir * 3000)
+        if D6_Wep.Damageable(tr.Entity) then
+            D6_Wep.DirectDamage(owner, owner, tr.Entity, BEAM_DMG, dc.dmgType, dir * 3000, tr.HitPos)
             local ef = EffectData()
             ef:SetOrigin(tr.HitPos); ef:SetNormal(tr.HitNormal or -dir); ef:SetScale(1)
             util.Effect("AR2Impact", ef)

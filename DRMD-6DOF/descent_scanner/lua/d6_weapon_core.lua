@@ -127,7 +127,8 @@ end
 
 function D6_Wep.Damageable(target)
     return IsValid(target) and (target:IsNPC() or target:IsPlayer() or target.D6_EpisodeTarget
-        or target:GetClass() == "d6_gravity_panel")
+        or target:GetClass() == "d6_gravity_panel" or target:GetClass() == "d6_geomod"
+        or target:GetClass() == "func_breakable" or target:GetClass() == "func_breakable_surf")
 end
 
 local enforcerHulls = {}
@@ -533,6 +534,7 @@ if SERVER then
 
         D6_TrackProjectile(p, owner, function(projectile, hitEnt, hitPos, normal)
             if hitEnt ~= nil then D6_Wep.ImpactFX(hitPos, normal, presentation) end
+            if IsValid(projectile) then projectile.D6_ContactPoint = hitPos end
             if cfg.onHit then cfg.onHit(projectile, hitEnt, hitPos, normal) end
         end, cfg.life or 5, cfg.swept)
 
@@ -572,7 +574,7 @@ if SERVER then
     end
 
     -- ── Хелперы урона для onHit-колбэков ─────────────────
-    function D6_Wep.DirectDamage(attacker, inflictor, target, dmg, dmgType, force)
+    function D6_Wep.DirectDamage(attacker, inflictor, target, dmg, dmgType, force, point)
         if not IsValid(target) then return end
         local di = DamageInfo()
         di:SetAttacker(IsValid(attacker) and attacker or game.GetWorld())
@@ -580,14 +582,23 @@ if SERVER then
         di:SetDamage(D6_Balance.Damage(attacker,inflictor,target,dmg))
         di:SetDamageType(dmgType)
         di:SetDamageForce(force or Vector(0, 0, 0))
+        if target:GetClass() == "d6_geomod" then
+            -- Blast weapons make one cut in SplashDamage, even on a seam.
+            if di:IsExplosionDamage() then return end
+            point = point or (IsValid(inflictor) and inflictor.D6_ContactPoint)
+            if not point then return end
+            di:SetDamagePosition(point)
+        end
         target:TakeDamageInfo(di)
     end
 
     -- Радиальный урон: base в эпицентре + splash по спаду к радиусу.
     function D6_Wep.SplashDamage(attacker, inflictor, center, baseDmg, splashDmg, radius, dmgType, forceScale, ignore)
+        hook.Run("D6_GeoBlast", center, baseDmg+splashDmg, radius)
         for _, e in ipairs(ents.FindInSphere(center, radius)) do
             if IsValid(e) and e ~= ignore and (e:IsNPC() or e:IsPlayer() or e:IsNextBot()
-            or e.D6_EpisodeTarget or e:GetClass() == "func_breakable" or e:GetClass() == "func_breakable_surf") then
+            or e.D6_EpisodeTarget or e:GetClass() == "func_breakable" or e:GetClass() == "func_breakable_surf"
+            or (e:GetClass() == "prop_physics" and e:GetModel() == "models/props_c17/oildrum001_explosive.mdl")) then
                 local toward = e:WorldSpaceCenter() - center
                 local tr = util.TraceLine({start = center + toward:GetNormalized()*2, endpos = e:WorldSpaceCenter(),
                     filter = inflictor, mask = MASK_SHOT})

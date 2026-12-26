@@ -155,7 +155,13 @@ private:
 			Label( "Abaddon_HudTop", L"T" ), Label( "Abaddon_HudBottom", L"B" )
 		};
 		const wchar_t *pulsar = Label( "Abaddon_HudPulsar", L"MG" );
-		const wchar_t *plasmaName = Label( "Abaddon_HudPlasma", L"PLASMA" );
+		static ConVarRef demolition( "d6_geomod_rockets", true );
+		char map[MAX_PATH];
+		V_FileBase( engine->GetLevelName(), map, sizeof(map) );
+		const int mode = demolition.IsValid() ? demolition.GetInt() : 0;
+		const bool rockets = plasmaMount == 2 && (mode == 2 || (mode == 1 && !V_stricmp( map, "d6_geomod" )));
+		const wchar_t *plasmaName = rockets ? Label( "Abaddon_HudRockets", L"ROCKET" ) :
+			Label( "Abaddon_HudPlasma", L"PLASMA" );
 		const wchar_t *mine = pilot->HasAbaddonGravityMine()
 			? Label( "Abaddon_HudMineGravity", L"GRAV" ) : Label( "Abaddon_HudMinePlasma", L"MINE" );
 

@@ -216,8 +216,8 @@ function SWEP:_DoQuickShot(owner)
         local ph = tr.Entity:GetPhysicsObject()
         local mass = (IsValid(ph) and ph:GetMass()) or 150
         local dmg = math.Clamp(mass * 0.5, 50, 120)
-        if tr.Entity:IsNPC() or tr.Entity:IsPlayer() then
-            D6_Wep.DirectDamage(owner, owner, tr.Entity, dmg, DMG_BULLET, outgoing * 8000)
+        if D6_Wep.Damageable(tr.Entity) then
+            D6_Wep.DirectDamage(owner, owner, tr.Entity, dmg, DMG_BULLET, outgoing * 8000, hitPos)
         elseif IsValid(ph) then
             ph:ApplyForceCenter(outgoing * mass * 600)
         end
@@ -250,9 +250,9 @@ function SWEP:_DoChargedShot(owner)
     for i, hit in ipairs(hits) do
         local dmgMult = 0.5 ^ (i - 1)
         local hitDmg  = baseDmg * dmgMult
-        if IsValid(hit.entity) and (hit.entity:IsNPC() or hit.entity:IsPlayer()) then
+        if D6_Wep.Damageable(hit.entity) then
             D6_Wep.DirectDamage(owner, owner, hit.entity, hitDmg, DMG_BULLET,
-                hit.dir * 8000 * dmgMult)
+                hit.dir * 8000 * dmgMult, hit.hitPos)
             local ef = EffectData()
             ef:SetOrigin(hit.hitPos); ef:SetNormal(hit.normal or -dir); ef:SetMagnitude(3)
             util.Effect("ManhackSparks", ef)

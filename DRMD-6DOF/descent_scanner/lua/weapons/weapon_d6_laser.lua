@@ -57,7 +57,7 @@ local function FireBeam(self, owner)
 
     local dmg = Lerp(charge, MIN_DMG, MAX_DMG)
     if IsValid(tr.Entity) and not tr.Entity:IsWorld() then
-        D6_Wep.DirectDamage(owner, self, tr.Entity, dmg, D6_DAMAGE.energy.dmgType, outgoing * 600)
+        D6_Wep.DirectDamage(owner, self, tr.Entity, dmg, D6_DAMAGE.energy.dmgType, outgoing * 600, tr.HitPos)
     end
 
     -- Отдача по разряду (сильнее на полном заряде)
