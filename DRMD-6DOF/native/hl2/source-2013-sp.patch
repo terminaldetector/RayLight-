@@ -1,8 +1,8 @@
 diff --git a/src/game/client/hl2/c_basehlplayer.cpp b/src/game/client/hl2/c_basehlplayer.cpp
-index fbc40eb..8fe7715 100644
+index fbc40eb..cebc3dc 100644
 --- a/src/game/client/hl2/c_basehlplayer.cpp
 +++ b/src/game/client/hl2/c_basehlplayer.cpp
-@@ -5,12 +5,21 @@
+@@ -5,12 +5,22 @@
  // $NoKeywords: $
  //=============================================================================//
  #include "cbase.h"
@@ -21,10 +21,11 @@ index fbc40eb..8fe7715 100644
 +#include "abaddon_arsenal_hud.h"
 +#include "abaddon_debug_menu.h"
 +#include "abaddon_breakup.h"
++#include "abaddon_geomod_client.h"
  
  // memdbgon must be the last include file in a .cpp file!!!
  #include "tier0/memdbgon.h"
-@@ -31,13 +40,35 @@ ConVar cl_npc_speedmod_outtime( "cl_npc_speedmod_outtime", "1.5", FCVAR_CLIENTDL
+@@ -31,13 +41,35 @@ ConVar cl_npc_speedmod_outtime( "cl_npc_speedmod_outtime", "1.5", FCVAR_CLIENTDL
  IMPLEMENT_CLIENTCLASS_DT(C_BaseHLPlayer, DT_HL2_Player, CHL2_Player)
  	RecvPropDataTable( RECVINFO_DT(m_HL2Local),0, &REFERENCE_RECV_TABLE(DT_HL2Local) ),
  	RecvPropBool( RECVINFO( m_fIsSprinting ) ),
@@ -60,7 +61,7 @@ index fbc40eb..8fe7715 100644
  //-----------------------------------------------------------------------------
  // Purpose: Drops player's primary weapon
  //-----------------------------------------------------------------------------
-@@ -58,6 +89,13 @@ static ConCommand dropprimary("dropprimary", CC_DropPrimary, "dropprimary: Drops
+@@ -58,6 +90,13 @@ static ConCommand dropprimary("dropprimary", CC_DropPrimary, "dropprimary: Drops
  //-----------------------------------------------------------------------------
  C_BaseHLPlayer::C_BaseHLPlayer()
  {
@@ -74,7 +75,7 @@ index fbc40eb..8fe7715 100644
  	AddVar( &m_Local.m_vecPunchAngle, &m_Local.m_iv_vecPunchAngle, LATCH_SIMULATION_VAR );
  	AddVar( &m_Local.m_vecPunchAngleVel, &m_Local.m_iv_vecPunchAngleVel, LATCH_SIMULATION_VAR );
  
-@@ -624,11 +662,41 @@ void C_BaseHLPlayer::PerformClientSideNPCSpeedModifiers( float flFrameTime, CUse
+@@ -624,11 +663,41 @@ void C_BaseHLPlayer::PerformClientSideNPCSpeedModifiers( float flFrameTime, CUse
  //-----------------------------------------------------------------------------
  // Purpose: Input handling
  //-----------------------------------------------------------------------------
@@ -513,7 +514,7 @@ index ff077ea..1735099 100644
  	UpdateChapterRestrictions( pMapName );
  
 diff --git a/src/game/server/hl2/hl2_player.cpp b/src/game/server/hl2/hl2_player.cpp
-index e7583f5..6ec779d 100644
+index e7583f5..9ef96d8 100644
 --- a/src/game/server/hl2/hl2_player.cpp
 +++ b/src/game/server/hl2/hl2_player.cpp
 @@ -13,6 +13,7 @@
@@ -781,7 +782,7 @@ index e7583f5..6ec779d 100644
  	BaseClass::Spawn();
 +	const char *map = STRING( gpGlobals->mapname );
 +	m_bAbaddonFlightRequested = AbaddonCampaignEnabled() ||
-+		FStrEq( map, "d6_rogue_reactor" ) || FStrEq( map, "d6_reactor_escape" );
++		FStrEq( map, "d6_geomod" ) || FStrEq( map, "d6_rogue_reactor" ) || FStrEq( map, "d6_reactor_escape" );
 +	m_flAbaddonResumeAt = gpGlobals->curtime + 0.35f;
  
  	//
@@ -819,7 +820,7 @@ index e7583f5..6ec779d 100644
  	m_pPlayerAISquad = g_AI_SquadManager.FindCreateSquad(AllocPooledString(PLAYER_SQUADNAME));
  }
  
-@@ -3586,9 +3788,269 @@ void CHL2_Player::PlayUseDenySound()
+@@ -3586,9 +3788,272 @@ void CHL2_Player::PlayUseDenySound()
  }
  
  
@@ -1016,7 +1017,10 @@ index e7583f5..6ec779d 100644
 +		if ( !( buttons & mountButtons[i] ) || ( plasma && !feed.Ready( now ) ) || !cycle.BeginAttempt( now ) )
 +			continue;
 +
-+		const AbaddonBoltSpec &spec = plasma ? plasmaBolt : kinetic;
++		const bool rocket = plasma && i == 2 && d6_geomod_rockets.GetBool() &&
++			FStrEq( STRING( gpGlobals->mapname ), "d6_geomod" );
++		const AbaddonBoltSpec demolition = {ABADDON_BOLT_ROCKET, 0.f, 112.f, 192.f, 5.f, abaddon::MountRange, 5.f};
++		const AbaddonBoltSpec &spec = rocket ? demolition : plasma ? plasmaBolt : kinetic;
 +		const int socket = plasma ? 0 : cycle.socket;
 +		const abaddon::MountGeometry geometry = abaddon::GetMountGeometry( AbaddonOffset( center ), basis, i, socket, plasma, paired );
 +		const Vector mount( geometry.mount.x, geometry.mount.y, geometry.mount.z );
@@ -1030,7 +1034,7 @@ index e7583f5..6ec779d 100644
 +
 +		Vector direction = aimPoint - muzzle;
 +		VectorNormalize( direction );
-+		const Vector velocity = direction * ( plasma ? abaddon::PlasmaSpeed : abaddon::PulseSpeed ) + drift;
++		const Vector velocity = direction * ( rocket ? 1750.f : plasma ? abaddon::PlasmaSpeed : abaddon::PulseSpeed ) + drift;
 +		const unsigned int sequence = m_nAbaddonShotSequence + 1;
 +		if ( !AbaddonLaunchBolt( this, muzzle, velocity, spec, sequence ) )
 +			continue;
@@ -1316,6 +1320,24 @@ index 754919d..01ffac7 100644
 +#endif
  #endif
  }
+ 
+diff --git a/src/game/shared/gamerules.cpp b/src/game/shared/gamerules.cpp
+index 81fa7bf..fa5f6d8 100644
+--- a/src/game/shared/gamerules.cpp
++++ b/src/game/shared/gamerules.cpp
+@@ -549,6 +549,13 @@ void CGameRules::RadiusDamage( const CTakeDamageInfo &info, const Vector &vecSrc
+ 		}
+ #endif
+ 	}
++#ifdef HL2_DLL
++	if ( info.GetDamageType() & DMG_BLAST )
++	{
++		extern void AbaddonGeoBlast( const Vector &, float, float );
++		AbaddonGeoBlast( vecSrcIn, info.GetDamage(), flRadius );
++	}
++#endif
+ }
+ 
  
 diff --git a/src/game/shared/hl2/hl_gamemovement.cpp b/src/game/shared/hl2/hl_gamemovement.cpp
 index e7e573e..f62767c 100644

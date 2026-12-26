@@ -6,16 +6,23 @@ on:
       - 'DRMD-6DOF/native/hl2/**'
       - 'DRMD-6DOF/descent_scanner/models/drmd/**'
       - 'DRMD-6DOF/descent_scanner/materials/**'
+      - 'DRMD-6DOF/descent_scanner/maps/d6_geomod.bsp'
       - 'DRMD-6DOF/descent_scanner/maps/d6_reactor_escape.bsp'
       - 'DRMD-6DOF/descent_scanner/maps/d6_rogue_reactor.bsp'
       - '.github/workflows/abaddon-native-win32.yml'
   workflow_dispatch:
+    inputs:
+      build_only:
+        description: "Only compile and package Win32 for a local test session"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   flight-rules:
+    if: github.event_name != 'workflow_dispatch' || !inputs.build_only
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

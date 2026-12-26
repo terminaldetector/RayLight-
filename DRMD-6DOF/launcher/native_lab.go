@@ -51,6 +51,7 @@ func isCampaignStart(name string) bool {
 }
 
 func targetMaps(target Target) []mapChoice {
+	geo := mapChoice{"d6_geomod", "GeoMod — разрушаемый полигон"}
 	if target == TargetHL2Campaign {
 		starts := []mapChoice{
 			chapterStarts[0],
@@ -62,10 +63,10 @@ func targetMaps(target Target) []mapChoice {
 		for _, episode := range episodeStarts {
 			starts = append(starts, episode.mapChoice)
 		}
-		return starts
+		return append(starts, geo)
 	}
 	if target == TargetHL2Native {
-		return append([]mapChoice{{"", "Меню игры"}, {nativeLabMap, "Полигон — Native Flight Lab"}}, chapterStarts...)
+		return append(append([]mapChoice{{"", "Меню игры"}, {nativeLabMap, "Полигон — Native Flight Lab"}}, chapterStarts...), geo)
 	}
 	maps := []mapChoice{
 		{"", "Меню игры"},
@@ -80,6 +81,7 @@ func targetMaps(target Target) []mapChoice {
 			mapChoice{spiderMap, "Паук-турель — gm_construct"},
 		)
 		maps = append(maps, chapterStarts...)
+		maps = append(maps, geo)
 	}
 	return maps
 }

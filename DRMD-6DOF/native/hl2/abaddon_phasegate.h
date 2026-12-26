@@ -44,6 +44,7 @@ static bool AbaddonGateEnabled()
 {
     return AbaddonCampaignEnabled() || ( gpGlobals->maxClients == 1 &&
         ( !Q_stricmp( STRING( gpGlobals->mapname ), "d6_native_flightlab" ) ||
+          !Q_stricmp( STRING( gpGlobals->mapname ), "d6_geomod" ) ||
           !Q_stricmp( STRING( gpGlobals->mapname ), "d6_rogue_reactor" ) ||
           !Q_stricmp( STRING( gpGlobals->mapname ), "d6_reactor_escape" ) ) );
 }

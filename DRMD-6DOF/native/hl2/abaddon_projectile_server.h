@@ -3,6 +3,8 @@
 
 // Included once by the HL2 server player translation unit.
 #include "SpriteTrail.h"
+#include "explode.h"
+#include "abaddon_geomod_server.h"
 #include "baseanimating.h"
 #include "effect_dispatch_data.h"
 #include "entitylist.h"
@@ -277,6 +279,16 @@ void CAbaddonFlightBolt::Impact( trace_t &hit, CBaseEntity *owner )
 			m_nSequence, plasma ? "plasma" : rocket ? "rocket" : "kinetic", gpGlobals->curtime,
 			hit.endpos.x, hit.endpos.y, hit.endpos.z, hit.DidHitWorld() );
 	}
+
+	// Demolition rounds use Source blast damage once, including its cover test.
+	if ( rocket && owner->IsPlayer() && m_flSplashRadius > 0 )
+	{
+		ExplosionCreate( hit.endpos + hit.plane.normal * 4.f, vec3_angle, owner,
+			(int)m_flSplashDamage, (int)m_flSplashRadius, true );
+		return;
+	}
+	if ( rocket || plasma )
+		AbaddonGeoBlast( hit.endpos, rocket ? 80.f : m_flDirectDamage, rocket ? 144.f : 96.f );
 
 	if ( hit.m_pEnt && !hit.DidHitWorld() && hit.m_pEnt->m_takedamage != DAMAGE_NO &&
 		( owner->IsPlayer() || AbaddonPilotInControl( dynamic_cast<CHL2_Player *>( hit.m_pEnt ) ) ) &&

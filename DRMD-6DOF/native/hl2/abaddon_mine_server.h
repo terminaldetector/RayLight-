@@ -182,6 +182,7 @@ void CAbaddonMine::Detonate( CBaseEntity *trigger )
         damage.SetDamageForce( toward * (-5000.0f * falloff) );
         target->TakeDamage( damage );
     }
+    AbaddonGeoBlast( GetAbsOrigin(), spec.damage, spec.blastRadius );
     CEffectData fx;
     fx.m_vOrigin = GetAbsOrigin();
     DispatchEffect( "cball_explode", fx );

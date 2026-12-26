@@ -12,6 +12,9 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 HEADERS = {
+    "abaddon_geomod_cut.h": "src/game/server/hl2/abaddon_geomod_cut.h",
+    "abaddon_geomod_server.h": "src/game/server/hl2/abaddon_geomod_server.h",
+    "abaddon_geomod_client.h": "src/game/client/hl2/abaddon_geomod_client.h",
     "abaddon_skip_window.h": "src/game/server/hl2/abaddon_skip_window.h",
     "abaddon_scene_skip.h": "src/game/server/hl2/abaddon_scene_skip.h",
     "abaddon_breakup.h": "src/game/client/hl2/abaddon_breakup.h",
@@ -85,7 +88,7 @@ def patch_sdk(sdk, check_only):
 
 # Compiled Source models used by the native factories and cockpit. Derive their
 # material slots from the studio header so a paint/skin change follows the model.
-ARENA_MAPS = ("d6_rogue_reactor", "d6_reactor_escape")
+ARENA_MAPS = ("d6_geomod", "d6_rogue_reactor", "d6_reactor_escape")
 NATIVE_MODELS = (
     "shot_kinetic", "shot_arcpulse", "mine_plasma", "mine_gravity", "supply",
     "mount_pulse", "mount_arc", "mount_joint", "mine_hatch",
@@ -96,7 +99,7 @@ NATIVE_MODELS = (
 
 def native_art(art):
     payload = {}
-    materials = set()
+    materials = {Path("materials/drmd/geomod_panel.vmt")}
     models = set(NATIVE_MODELS)
     # Include map-only props (regulator cages, reactor) as well as C++ entities.
     for arena in ARENA_MAPS:
