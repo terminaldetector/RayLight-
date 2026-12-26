@@ -18,6 +18,7 @@ permissions:
 
 jobs:
   windows:
+    if: github.ref != 'refs/heads/release/geomod-49a8e7a'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -42,3 +43,44 @@ jobs:
         with:
           name: AbaddonLauncher-Windows-x64
           path: '${{ runner.temp }}/AbaddonLauncher.exe'
+
+  geomod-packages:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/release/geomod-49a8e7a' && github.repository == 'terminaldetector/RayLight-'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 49a8e7a995f19b3f6ad8119d6c70f907c37ee6dd
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - name: Retrieve native modules for the pinned GeoMod revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: ${{ runner.temp }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17926256336/zip" > campaign.zip
+          echo 'd225b7b237f6796ffb8922dd7e853a52cbced2fdda8f53f6838435ad989f4a0b  campaign.zip' | sha256sum -c
+      - name: Build both packages from one checkout
+        run: |
+          (cd DRMD-6DOF/launcher && GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath '-ldflags=-H=windowsgui -s -w' -o "$RUNNER_TEMP/AbaddonLauncher.exe" .)
+          python3 -B DRMD-6DOF/tools/package_windows.py --launcher-exe "$RUNNER_TEMP/AbaddonLauncher.exe" --campaign-archive "$RUNNER_TEMP/campaign.zip" --out "$RUNNER_TEMP/hl2"
+          python3 -B DRMD-6DOF/tools/package_windows.py --launcher-exe "$RUNNER_TEMP/AbaddonLauncher.exe" --runtime-only --out "$RUNNER_TEMP/gmod"
+          cd "$RUNNER_TEMP"
+          mv hl2/Half-Life-Abaddon-HL2-Campaign-Windows.zip Abaddon-GeoMod-HL2-Windows.zip
+          mv gmod/Half-Life-Abaddon-Windows.zip Abaddon-GeoMod-GMod-Windows.zip
+          sha256sum Abaddon-GeoMod-*-Windows.zip > SHA256SUMS.txt
+      - name: Attach packages only to the matching unpublished GeoMod draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: ${{ runner.temp }}
+        run: |
+          draft="$(gh api "repos/$GITHUB_REPOSITORY/releases/498683216")"
+          jq -e '.draft and .prerelease and .tag_name == "abaddon-geomod-49a8e7a" and .target_commitish == "49a8e7a995f19b3f6ad8119d6c70f907c37ee6dd" and (.assets | length == 0)' <<<"$draft"
+          gh release upload abaddon-geomod-49a8e7a Abaddon-GeoMod-*-Windows.zip SHA256SUMS.txt --repo "$GITHUB_REPOSITORY"
