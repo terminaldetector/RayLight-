@@ -231,7 +231,7 @@ void CAbaddonEnemy::Spawn()
 	NPCInit();
 	// Only the authored arena has external power. Regulators destroyed
 	// before Arc arrives stay destroyed and story maps never require them.
-	if ( m_role == ARC && !Q_stricmp( STRING( gpGlobals->mapname ), "d6_reactor_escape" ) )
+	if ( m_role == ARC && ( !Q_stricmp( STRING( gpGlobals->mapname ), "d6_reactor_escape" ) || FStrEq( STRING( gpGlobals->mapname ), "d6_geo_reactor" ) ) )
 	{
 		m_regulators[0] = gEntList.FindEntityByName( NULL, "d6_regulator_1" );
 		m_regulators[1] = gEntList.FindEntityByName( NULL, "d6_regulator_2" );
@@ -305,8 +305,11 @@ int CAbaddonEnemy::OnTakeDamage_Alive( const CTakeDamageInfo &info )
 	return BaseClass::OnTakeDamage_Alive( remaining );
 }
 
+static void AbaddonWorldKilled( CBaseEntity *actor );
+
 void CAbaddonEnemy::Event_Killed( const CTakeDamageInfo &info )
 {
+	AbaddonWorldKilled( this );
 	SetThink( NULL );
 	CEffectData burst;
 	burst.m_vOrigin = WorldSpaceCenter();

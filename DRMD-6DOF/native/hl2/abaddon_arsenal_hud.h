@@ -14,6 +14,15 @@
 #include <vgui/ISurface.h>
 #include <vgui_controls/Panel.h>
 
+static Vector s_expeditionGoal;
+static float s_goalExpiry;
+static void AbaddonObjective( const CEffectData &event )
+{
+    s_expeditionGoal = event.m_vOrigin;
+    s_goalExpiry = gpGlobals->curtime+.6f;
+}
+DECLARE_CLIENT_EFFECT( "AbaddonObjective", AbaddonObjective );
+
 namespace abaddon
 {
 	bool HasRearView();
@@ -146,6 +155,23 @@ private:
 		const int margin = Scale( m_margin );
 		const int line = surface->GetFontTall( m_font ) + Scale( 2 );
 
+		const float ttl = s_goalExpiry - gpGlobals->curtime;
+		if ( ttl > 0 && ttl <= .61f )
+		{
+			Vector screen, right;
+			AngleVectors( aim, NULL, &right, NULL );
+			const bool behind = debugoverlay->ScreenPosition( s_expeditionGoal, screen ) != 0;
+			const bool left = DotProduct( right, s_expeditionGoal-pilot->EyePosition() ) < 0;
+			const int edge = 3*pad;
+			const int gx = behind ? ( left ? edge : GetWide()-edge ) :
+				clamp( (int)screen.x, edge, GetWide()-edge );
+			const int gy = behind ? GetTall()/2 : clamp( (int)screen.y, edge, GetTall()-edge );
+			surface->DrawSetColor( 70, 246, 218, 255 );
+			surface->DrawLine(gx-pad,gy,gx,gy-pad);
+			surface->DrawLine(gx,gy-pad,gx+pad,gy);
+			surface->DrawLine(gx+pad,gy,gx,gy+pad);
+			surface->DrawLine(gx,gy+pad,gx-pad,gy);
+		}
 		const int plasmaMount = pilot->GetAbaddonPlasmaMount();
 		const int rounds = clamp( pilot->GetAbaddonPlasmaRounds(), 0, 6 );
 		const int mines = pilot->GetAbaddonMines();
@@ -159,7 +185,7 @@ private:
 		char map[MAX_PATH];
 		V_FileBase( engine->GetLevelName(), map, sizeof(map) );
 		const int mode = demolition.IsValid() ? demolition.GetInt() : 0;
-		const bool rockets = plasmaMount == 2 && (mode == 2 || (mode == 1 && !V_stricmp( map, "d6_geomod" )));
+		const bool rockets = plasmaMount == 2 && (mode == 2 || (mode == 1 && !V_strnicmp( map, "d6_geo", 6 )));
 		const wchar_t *plasmaName = rockets ? Label( "Abaddon_HudRockets", L"ROCKET" ) :
 			Label( "Abaddon_HudPlasma", L"PLASMA" );
 		const wchar_t *mine = pilot->HasAbaddonGravityMine()

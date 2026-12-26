@@ -1,0 +1,6 @@
+"UnlitGeneric"
+{
+    "$basetexture" "drmd/geomod_stars1"
+    "$vertexcolor" "1"
+    "$nocull" "1"
+}

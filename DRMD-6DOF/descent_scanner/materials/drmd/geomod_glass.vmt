@@ -1,0 +1,7 @@
+"UnlitGeneric"
+{
+    "$basetexture" "drmd/geomod_glass"
+    "$vertexcolor" "1"
+    "$nocull" "1"
+    "$translucent" "1"
+}

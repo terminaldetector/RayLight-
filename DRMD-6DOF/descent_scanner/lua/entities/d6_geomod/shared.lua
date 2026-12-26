@@ -4,7 +4,7 @@ ENT.PrintName = "Abaddon GeoMod"
 ENT.Spawnable = false
 ENT.DisableDuplicator = true
 ENT.PhysgunDisabled = true
-ENT.RenderGroup = RENDERGROUP_OPAQUE
+ENT.RenderGroup = RENDERGROUP_BOTH
 
 function ENT:SetupDataTables()
     self:NetworkVar("Vector", 0, "GeoSize")

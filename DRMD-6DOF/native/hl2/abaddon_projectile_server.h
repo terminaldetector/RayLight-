@@ -280,6 +280,11 @@ void CAbaddonFlightBolt::Impact( trace_t &hit, CBaseEntity *owner )
 			hit.endpos.x, hit.endpos.y, hit.endpos.z, hit.DidHitWorld() );
 	}
 
+	if ( owner->IsPlayer() && !m_bSupportShot && hit.m_pEnt && FClassnameIs(hit.m_pEnt,"d6_geomod") )
+	{
+		CAbaddonGeo *part = static_cast<CAbaddonGeo*>(hit.m_pEnt);
+		if ( part->m_finish == 10 || part->m_finish == 12 ) AbaddonUseCircuit(part->m_circuit);
+	}
 	// Demolition rounds use Source blast damage once, including its cover test.
 	if ( rocket && owner->IsPlayer() && m_flSplashRadius > 0 )
 	{

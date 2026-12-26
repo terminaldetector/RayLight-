@@ -3,10 +3,17 @@
 
 #include "igamesystem.h"
 #include "entitylist.h"
-#include "abaddon_geomod_cut.h"
+#include "abaddon_structure.h"
+#include "itempents.h"
+#include "recipientfilter.h"
+#include "IEffects.h"
+
+static void AbaddonUseCircuit( int number );
+static bool s_structureDirty;
+static bool AbaddonSpace() { return FStrEq( STRING( gpGlobals->mapname ), "d6_geo_orbit" ); }
 
 static ConVar d6_geomod_rockets( "d6_geomod_rockets", "1", FCVAR_REPLICATED,
-    "Upper plasma feed fires rockets: 0 off, 1 on d6_geomod, 2 on all maps", true, 0, true, 2 );
+    "Upper plasma feed fires rockets: 0 off, 1 on GeoMod maps, 2 on all maps", true, 0, true, 2 );
 
 class CAbaddonGeo : public CBaseEntity
 {
@@ -16,13 +23,39 @@ public:
     DECLARE_DATADESC();
 
     Vector m_size;
-    bool m_placed;
+    bool m_placed, m_falling;
+    int m_support, m_circuit;
+    float m_fallStart, m_lastMove;
+    Vector m_drift;
+    bool Structural() const { return !m_falling && m_support != 3 && !IsMarkedForDeletion(); }
+    void Drop();
+    void FallThink();
+    void Shatter();
+    void Precache() OVERRIDE
+    {
+        BaseClass::Precache();
+        PrecacheModel( "models/brokenglass_piece.mdl" );
+        PrecacheScriptSound( "Breakable.MatGlass" );
+        PrecacheScriptSound( "Breakable.MatMetal" );
+        PrecacheScriptSound( "Buttons.snd14" );
+    }
+    int ObjectCaps() OVERRIDE
+    {
+        return (BaseClass::ObjectCaps() & ~FCAP_ACROSS_TRANSITION) |
+            ((m_finish == 10 || m_finish == 12) ? FCAP_IMPULSE_USE : 0);
+    }
+    void Use( CBaseEntity *activator, CBaseEntity *, USE_TYPE, float ) OVERRIDE
+    {
+        if ( activator && activator->IsPlayer() && (m_finish == 10 || m_finish == 12) )
+            AbaddonUseCircuit( m_circuit );
+    }
     CNetworkVar( int, m_finish );
     // Model-less entities normally have transmission disabled.
-    int UpdateTransmitState() OVERRIDE { return SetTransmitState( FL_EDICT_PVSCHECK ); }
+    int UpdateTransmitState() OVERRIDE { return SetTransmitState( m_support == 3 ? FL_EDICT_ALWAYS : FL_EDICT_PVSCHECK ); }
     void Spawn() OVERRIDE
     {
         BaseClass::Spawn();
+        Precache();
         if ( !m_size.IsValid() || m_size.x <= 0 || m_size.y <= 0 || m_size.z <= 0 ||
              m_size.x > 4096 || m_size.y > 4096 || m_size.z > 4096 )
         {
@@ -32,9 +65,14 @@ public:
         SetMoveType( MOVETYPE_NONE );
         SetSolid( SOLID_BBOX );
         UTIL_SetSize( this, -0.5f*m_size, 0.5f*m_size );
+        AddEffects( EF_NOSHADOW );
+        if ( m_support == 3 )
+        {
+            AddSolidFlags( FSOLID_NOT_SOLID );
+            return;
+        }
         VPhysicsInitStatic();
         m_takedamage = DAMAGE_EVENTS_ONLY;
-        AddEffects( EF_NOSHADOW );
     }
     void TraceAttack( const CTakeDamageInfo &info, const Vector &dir, trace_t *tr,
                       CDmgAccumulator *accumulator ) OVERRIDE;
@@ -42,13 +80,92 @@ public:
 
 LINK_ENTITY_TO_CLASS( d6_geomod, CAbaddonGeo );
 IMPLEMENT_SERVERCLASS_ST( CAbaddonGeo, DT_AbaddonGeo )
-    SendPropInt( SENDINFO( m_finish ), 2, SPROP_UNSIGNED ),
+    SendPropInt( SENDINFO( m_finish ), 4, SPROP_UNSIGNED ),
 END_SEND_TABLE()
 BEGIN_DATADESC( CAbaddonGeo )
+    DEFINE_KEYFIELD( m_support, FIELD_INTEGER, "support" ),
+    DEFINE_KEYFIELD( m_circuit, FIELD_INTEGER, "circuit" ),
+    DEFINE_FIELD( m_falling, FIELD_BOOLEAN ),
+    DEFINE_FIELD( m_fallStart, FIELD_TIME ),
+    DEFINE_FIELD( m_lastMove, FIELD_TIME ),
+    DEFINE_FIELD( m_drift, FIELD_VECTOR ),
+    DEFINE_THINKFUNC( FallThink ),
     DEFINE_FIELD( m_placed, FIELD_BOOLEAN ),
     DEFINE_KEYFIELD( m_size, FIELD_VECTOR, "dimensions" ),
     DEFINE_KEYFIELD( m_finish, FIELD_INTEGER, "finish" ),
 END_DATADESC()
+
+void CAbaddonGeo::Shatter()
+{
+    const Vector center = GetAbsOrigin();
+    const bool glass = m_finish == 8;
+    AddSolidFlags( FSOLID_NOT_SOLID );
+    if ( glass )
+    {
+        CPASFilter near( center );
+        te->BreakModel( near, 0, center, vec3_angle, m_size, Vector(0,0,80),
+            modelinfo->GetModelIndex("models/brokenglass_piece.mdl"), 130, 14, 1.25f, BREAK_GLASS );
+        EmitSound( "Breakable.MatGlass" );
+    }
+    else
+    {
+        UTIL_Smoke( center, 3, 12 );
+        g_pEffects->Sparks( center, 2, 2 );
+        if ( m_size.LengthSqr() > 128*128 ) EmitSound( "Breakable.MatMetal" );
+    }
+    UTIL_Remove( this );
+}
+
+void CAbaddonGeo::Drop()
+{
+    m_falling = true;
+    m_takedamage = DAMAGE_NO;
+    AddSolidFlags( FSOLID_NOT_SOLID );
+    VPhysicsDestroyObject();
+    m_fallStart = m_lastMove = gpGlobals->curtime;
+    m_drift = AbaddonSpace() ? Vector(64, (entindex()&1) ? 90 : -90, 46) : vec3_origin;
+    SetThink( &CAbaddonGeo::FallThink );
+    SetNextThink( gpGlobals->curtime + .04f );
+}
+
+void CAbaddonGeo::FallThink()
+{
+    const float now = gpGlobals->curtime;
+    const float dt = clamp( now - m_lastMove, 0.f, .15f );
+    m_lastMove = now;
+    if ( !AbaddonSpace() ) m_drift.z -= 600.f * dt;
+    const Vector pos = GetAbsOrigin(), half = m_size*.48f;
+    trace_t tr;
+    UTIL_TraceHull( pos, pos + m_drift*dt, -half, half, MASK_SOLID, this, COLLISION_GROUP_DEBRIS, &tr );
+    UTIL_SetOrigin( this, tr.endpos );
+    if ( tr.DidHit() || now-m_fallStart > 3.0f ) { Shatter(); return; }
+    SetNextThink( now + .04f );
+}
+
+static void AbaddonCheckStructure()
+{
+    CUtlVector<abaddon::GeoSupport> parts;
+    CUtlVector<CAbaddonGeo*> refs;
+    CBaseEntity *ent = NULL;
+    while ( (ent = gEntList.FindEntityByClassname(ent,"d6_geomod")) != NULL )
+    {
+        CAbaddonGeo *part = static_cast<CAbaddonGeo*>(ent);
+        if ( !part->Structural() || part->m_finish == 8 || part->m_circuit ) continue;
+        abaddon::GeoSupport node = {};
+        const Vector pos = part->GetAbsOrigin();
+        for ( int j = 0; j < 3; ++j )
+        {
+            node.box.lo[j] = pos[j] - part->m_size[j]*.5f;
+            node.box.hi[j] = pos[j] + part->m_size[j]*.5f;
+        }
+        node.index = refs.AddToTail(part);
+        node.fixed = part->m_support != 1;
+        parts.AddToTail(node);
+    }
+    abaddon::GeoSupport::Resolve( parts.Base(), parts.Count() );
+    for ( int i=0; i<parts.Count(); ++i )
+        if ( !parts[i].fixed ) refs[parts[i].index]->Drop();
+}
 
 // Queue changes until after traces, blast occlusion tests and physics callbacks.
 // Reserve replacement entities before removing anything. A failed split must
@@ -56,12 +173,12 @@ END_DATADESC()
 class CAbaddonExcavation : public CAutoGameSystemPerFrame
 {
     struct Hit { Vector point; float radius; };
-    struct Piece { abaddon::GeoBox bounds; int finish; bool placed; };
+    struct Piece { abaddon::GeoBox bounds; int finish, support, circuit; bool placed; };
     CUtlVector<Hit> m_queue;
 
     void Excavate( const Hit &event )
     {
-        CUtlVector<CAbaddonGeo *> old, spawned;
+        CUtlVector<CAbaddonGeo *> old, spawned, panes;
         CUtlVector<Piece> plan;
         int total = 0;
         CBaseEntity *e = NULL;
@@ -70,6 +187,7 @@ class CAbaddonExcavation : public CAutoGameSystemPerFrame
             if ( e->IsMarkedForDeletion() ) continue;
             ++total;
             CAbaddonGeo *wall = static_cast<CAbaddonGeo *>( e );
+            if ( !wall->Structural() || wall->m_finish == 10 || wall->m_finish == 11 || wall->m_finish == 12 ) continue;
             const Vector center = wall->GetAbsOrigin();
             abaddon::GeoBox box;
             for ( int i = 0; i < 3; ++i )
@@ -79,13 +197,17 @@ class CAbaddonExcavation : public CAutoGameSystemPerFrame
             }
             abaddon::GeoCut cut;
             if ( !cut.Carve( box, event.point.Base(), event.radius ) ) continue;
+            if ( wall->m_finish == 8 ) { panes.AddToTail(wall); continue; }
             old.AddToTail( wall );
             for ( int i = 0; i < cut.count; ++i )
             {
-                Piece piece = {cut.pieces[i], wall->m_finish.Get(), wall->m_placed};
+                Piece piece = {cut.pieces[i], wall->m_finish.Get(),
+                    abaddon::GeoSocket( wall->m_support, box.lo[2], cut.pieces[i].lo[2] ),
+                    wall->m_circuit, wall->m_placed};
                 plan.AddToTail( piece );
             }
         }
+        for ( int p = 0; p < panes.Count(); ++p ) panes[p]->Shatter();
         if ( !old.Count() ) return;
         if ( total - old.Count() + plan.Count() > 768 ||
              gEntList.NumberOfEdicts() + plan.Count() >= MAX_EDICTS - 192 )
@@ -106,6 +228,8 @@ class CAbaddonExcavation : public CAutoGameSystemPerFrame
             }
             wall->SetAbsOrigin( center );
             wall->m_finish = plan[i].finish;
+            wall->m_support = plan[i].support;
+            wall->m_circuit = plan[i].circuit;
             wall->m_placed = plan[i].placed;
             if ( DispatchSpawn( wall ) < 0 ) break;
             spawned.AddToTail( wall );
@@ -117,7 +241,10 @@ class CAbaddonExcavation : public CAutoGameSystemPerFrame
             UTIL_Remove( retire[i] );
         }
         if ( spawned.Count() == plan.Count() )
+        {
+            s_structureDirty = true;
             UTIL_Smoke( event.point, event.radius * 0.048f, 16 );
+        }
     }
 public:
     CAbaddonExcavation() : CAutoGameSystemPerFrame( "AbaddonExcavation" ) {}
@@ -136,12 +263,13 @@ public:
         Hit hit = {center, radius};
         m_queue.AddToTail( hit );
     }
-    void LevelShutdownPreEntity() OVERRIDE { m_queue.RemoveAll(); }
+    void LevelShutdownPreEntity() OVERRIDE { m_queue.RemoveAll(); s_structureDirty = false; }
     void FrameUpdatePostEntityThink() OVERRIDE
     {
         for ( int i = 0; i < m_queue.Count(); ++i )
             Excavate( m_queue[i] );
         m_queue.RemoveAll();
+        if ( s_structureDirty ) { s_structureDirty = false; AbaddonCheckStructure(); }
     }
 };
 static CAbaddonExcavation s_excavation;
@@ -211,6 +339,7 @@ CON_COMMAND( d6_geomod_wall, "Aim at flat ground to place a destructible panel" 
     wall->m_size = half*2.f;
     wall->m_finish = 1;
     wall->m_placed = true;
+    wall->m_support = 2;
     DispatchSpawn( wall );
 }
 
@@ -225,6 +354,12 @@ void AbaddonGeoBlast( const Vector &point, float damage, float radius )
 void CAbaddonGeo::TraceAttack( const CTakeDamageInfo &info, const Vector &dir, trace_t *tr,
                                CDmgAccumulator *accumulator )
 {
+    if ( info.GetDamage() > 0 && info.GetAttacker() && info.GetAttacker()->IsPlayer() &&
+         (m_finish == 10 || m_finish == 12) && !(info.GetDamageType() & DMG_BLAST) )
+    {
+        AbaddonUseCircuit( m_circuit );
+        return;
+    }
     if ( info.GetDamage() > 0 && ( info.GetDamageType() & ( DMG_BULLET | DMG_BUCKSHOT | DMG_CLUB ) ) )
         s_excavation.Queue( tr->endpos + dir*8.f, info.GetDamage() >= 20.f ? 32.f : 16.f );
     BaseClass::TraceAttack( info, dir, tr, accumulator );

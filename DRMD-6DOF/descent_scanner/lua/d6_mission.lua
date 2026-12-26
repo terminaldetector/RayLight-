@@ -1,7 +1,7 @@
 D6_Mission = {}
 local M = D6_Mission
 M.City = "d6_city17_drain"
-M.Reactor = "d6_reactor_escape"
+M.Reactor = game.GetMap()=="d6_geo_reactor" and "d6_geo_reactor" or "d6_reactor_escape"
 
 function M.IsEpisode()
     local map = game.GetMap()

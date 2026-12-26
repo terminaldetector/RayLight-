@@ -12,6 +12,8 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 HEADERS = {
+    "abaddon_world.h": "src/game/server/hl2/abaddon_world.h",
+    "abaddon_structure.h": "src/game/server/hl2/abaddon_structure.h",
     "abaddon_geomod_cut.h": "src/game/server/hl2/abaddon_geomod_cut.h",
     "abaddon_geomod_server.h": "src/game/server/hl2/abaddon_geomod_server.h",
     "abaddon_geomod_client.h": "src/game/client/hl2/abaddon_geomod_client.h",
@@ -88,7 +90,8 @@ def patch_sdk(sdk, check_only):
 
 # Compiled Source models used by the native factories and cockpit. Derive their
 # material slots from the studio header so a paint/skin change follows the model.
-ARENA_MAPS = ("d6_geomod", "d6_rogue_reactor", "d6_reactor_escape")
+ARENA_MAPS = ("d6_geo_world", "d6_geo_depths", "d6_geo_orbit", "d6_geo_vault", "d6_geo_reactor",
+              "d6_geomod", "d6_rogue_reactor", "d6_reactor_escape")
 NATIVE_MODELS = (
     "shot_kinetic", "shot_arcpulse", "mine_plasma", "mine_gravity", "supply",
     "mount_pulse", "mount_arc", "mount_joint", "mine_hatch",
@@ -99,7 +102,7 @@ NATIVE_MODELS = (
 
 def native_art(art):
     payload = {}
-    materials = {Path("materials/drmd/geomod_panel.vmt")}
+    materials = {m.relative_to(art) for m in (art / "materials/drmd").glob("geomod_*.vmt")}
     models = set(NATIVE_MODELS)
     # Include map-only props (regulator cages, reactor) as well as C++ entities.
     for arena in ARENA_MAPS:
@@ -153,6 +156,7 @@ def deploy(bins, destination, profile="sdk"):
     }
     art = HERE.parents[1] / "descent_scanner"
     payload.update(native_art(art))
+    payload[Path("scripts/abaddon_world.txt")] = art / "scripts/abaddon_world.txt"
     for arena in ARENA_MAPS:
         path = Path("maps") / (arena + ".bsp")
         payload[path] = art / path

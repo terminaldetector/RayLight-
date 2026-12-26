@@ -31,7 +31,7 @@ def build_map():
             assert any(b <= c or d <= a for a, b, c, d in zip(lower, upper, lo, hi))
         boxes.append((lo, hi))
         entity("d6_geomod", [(a+b)//2 for a, b in zip(lo, hi)],
-               dimensions=vec(b-a for a, b in zip(lo, hi)), finish=finish)
+               dimensions=vec(b-a for a, b in zip(lo, hi)), finish=finish, support=2 if lo[2]==656 else 1)
 
     # Completely excavatable envelope. Space above, below and around it lets
     # a pilot who cuts through the hull fly outside and breach back in.
@@ -57,8 +57,13 @@ def build_map():
     block((688, 928, 944), (816, 960, 1344), 3)
     for left, right in ((464, 688), (816, 1040)):
         block((left, 928, 1040), (right, 960, 1168), 3)
+    # Twin piers in the second bay. Cutting just one leaves a second load path.
+    for y in (-176,96):
+        block((416,y,944),(480,y+64,1168),1)
+    block((352,-208,1168),(544,192,1216),3)
+    block((352,-208,1216),(368,192,1296),8)
     entity("info_player_start", (752, -800, 976), angles="0 90 0")
-    for x, y in ((496, -64), (1008, 80), (576, 720), (928, 720)):
+    for x, y in ((704, -64), (1008, 80), (576, 720), (928, 720)):
         entity("prop_physics", (x, y, 987), model="models/props_c17/oildrum001_explosive.mdl")
     for i, weapon in enumerate(("weapon_rpg", "item_rpg_round", "item_rpg_round", "weapon_frag")):
         entity(weapon, (576+i*48, -672, 970))

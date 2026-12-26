@@ -1,4 +1,4 @@
-#include "../abaddon_geomod_cut.h"
+#include "../abaddon_structure.h"
 #include <cstdlib>
 #include <cassert>
 
@@ -12,6 +12,19 @@ static bool Contains(const GeoBox &b, int x, int y, int z)
 
 int main()
 {
+    using abaddon::GeoSupport;
+    GeoSupport bridge[] = {
+        {{{0,0,0},{16,16,64}},0,0,true},
+        {{{64,0,0},{80,16,64}},1,0,true},
+        {{{0,0,64},{80,16,80}},2,0,false},
+        {{{80,16,80},{96,32,96}},3,0,false}
+    };
+    GeoSupport::Resolve(bridge,4);
+    for (int i=0;i<4;++i) assert(bridge[i].fixed == (bridge[i].index != 3));
+    assert(abaddon::GeoSocket(2,0,16)==1 && abaddon::GeoSocket(2,0,0)==2);
+    GeoSupport cap[] = { {{{0,0,48},{16,16,64}},0,0,false}, {{{0,0,64},{80,16,80}},1,0,false} };
+    GeoSupport::Resolve(cap,2);
+    assert(!cap[0].fixed && !cap[1].fixed);
     const GeoBox wall = {{-192, 0, -192}, {192, 64, 192}};
     const float impact[3] = {0, -8, 0};
     GeoCut cut;

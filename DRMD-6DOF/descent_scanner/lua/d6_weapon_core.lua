@@ -583,6 +583,10 @@ if SERVER then
         di:SetDamageType(dmgType)
         di:SetDamageForce(force or Vector(0, 0, 0))
         if target:GetClass() == "d6_geomod" then
+            if target:GetGeoFinish()==10 or target:GetGeoFinish()==12 then
+                target:Use(attacker)
+                return
+            end
             -- Blast weapons make one cut in SplashDamage, even on a seam.
             if di:IsExplosionDamage() then return end
             point = point or (IsValid(inflictor) and inflictor.D6_ContactPoint)
