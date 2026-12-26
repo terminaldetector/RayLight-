@@ -144,7 +144,7 @@ private:
 		surface->DrawPrintText( text, V_wcslen( text ) );
 	}
 
-	void PaintReadings( const C_BaseHLPlayer *pilot, const QAngle &aim )
+	void PaintReadings( C_BaseHLPlayer *pilot, const QAngle &aim )
 	{
 		const Color text( 213, 225, 229, 255 );
 		const Color subdued( 152, 173, 180, 255 );
