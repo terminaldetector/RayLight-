@@ -18,6 +18,7 @@ permissions:
 
 jobs:
   windows:
+    if: github.ref != 'refs/heads/release/geomod-live-16ea9f7'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -42,3 +43,66 @@ jobs:
         with:
           name: AbaddonLauncher-Windows-x64
           path: '${{ runner.temp }}/AbaddonLauncher.exe'
+
+  geomod-packages:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/release/geomod-live-16ea9f7' && github.repository == 'terminaldetector/RayLight-'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 16ea9f75d11e31e962c9bba962e2104370f13c11
+          fetch-depth: 8
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.27.4'
+          cache: false
+      - name: Retrieve native modules for the pinned GeoMod revision
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: ${{ runner.temp }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18192413196/zip" > campaign.zip
+          echo 'c1fde9653b8dd927943d5e68a7f49d7d58f4430b78da7756da4228488048f346  campaign.zip' | sha256sum -c
+      - name: Build both packages from one checkout
+        run: |
+          (cd DRMD-6DOF/launcher && GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath '-ldflags=-H=windowsgui -s -w' -o "$RUNNER_TEMP/AbaddonLauncher.exe" .)
+          python3 -B DRMD-6DOF/tools/package_windows.py --launcher-exe "$RUNNER_TEMP/AbaddonLauncher.exe" --campaign-archive "$RUNNER_TEMP/campaign.zip" --out "$RUNNER_TEMP/hl2"
+          python3 -B DRMD-6DOF/tools/package_windows.py --launcher-exe "$RUNNER_TEMP/AbaddonLauncher.exe" --runtime-only --out "$RUNNER_TEMP/gmod"
+          cd "$RUNNER_TEMP"
+          mv hl2/Half-Life-Abaddon-HL2-Campaign-Windows.zip Abaddon-GeoMod-Live-HL2-Windows.zip
+          mv gmod/Half-Life-Abaddon-Windows.zip Abaddon-GeoMod-Live-GMod-Windows.zip
+          python3 - <<'PYFILES'
+          from zipfile import ZipFile
+          for target in ("GMod","HL2"):
+              with ZipFile("Abaddon-GeoMod-Live-"+target+"-Windows.zip") as z:
+                  required = ["materials/drmd/geomod_fracture.vmt", "materials/drmd/geomod_fracture.vtf",
+                              "maps/d6_geomod.bsp", "maps/d6_geo_vault.bsp", "maps/d6_geo_reactor.bsp"]
+                  required += ["GeoMod-BSP.exe", "GEOMOD_BSP_RU.md", "XZ_LICENSE.txt", "AbaddonLauncher.exe"]
+                  required += ["maps/d6_geo_bsp_"+name+".bsp" for name in ("relay_vault","city17_drain","reactor_escape","rogue_reactor","native_flightlab")]
+                  if target=="GMod":
+                      required += ["lua/entities/d6_geomod/"+file+".lua" for file in ("init", "shared", "cl_init", "structure", "excavation", "groups", "live", "bsp")]
+                  else:
+                      required += ["bin/client.dll", "bin/server.dll"]
+                      server = next(i for i in z.namelist() if i.endswith("/bin/server.dll"))
+                      if b"d6_geomod_live" not in z.read(server):
+                          raise SystemExit("Native runtime lacks the live mode")
+                  for name in required:
+                      if not any(i.filename.endswith("/"+name) and i.file_size>0 for i in z.infolist()):
+                          raise SystemExit(f"{target} missing {name}")
+          PYFILES
+          git -C "$GITHUB_WORKSPACE" format-patch --stdout --binary --full-index 717e3f7..HEAD > Abaddon-GeoMod-Live-16ea9f7.patch
+          test -s Abaddon-GeoMod-Live-16ea9f7.patch
+          sha256sum Abaddon-GeoMod-Live-*-Windows.zip Abaddon-GeoMod-Live-16ea9f7.patch > SHA256SUMS.txt
+      - name: Attach packages only to the matching unpublished GeoMod draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        working-directory: ${{ runner.temp }}
+        run: |
+          draft="$(gh api "repos/$GITHUB_REPOSITORY/releases/503155558")"
+          jq -e '.draft and .prerelease and .tag_name == "abaddon-geomod-live-16ea9f7" and .target_commitish == "16ea9f75d11e31e962c9bba962e2104370f13c11" and (.assets | length == 0)' <<<"$draft"
+          gh release upload abaddon-geomod-live-16ea9f7 Abaddon-GeoMod-Live-*-Windows.zip Abaddon-GeoMod-Live-16ea9f7.patch SHA256SUMS.txt --repo "$GITHUB_REPOSITORY"
