@@ -94,12 +94,13 @@ end
 
 -- Repack only a touched cluster. The original collision stays active until
 -- the last replacement has a valid multiconvex, including zero-piece cuts.
-local function repack(e,hits,spawn,stats,total)
+local function repack(e,hits,spawn,stats,total,pack)
     local plan, last = e.GeoCells, nil
     for _,hit in ipairs(hits) do
         local trial, changed = {}, false
         for _,piece in ipairs(plan) do
-            if carve(piece,hit,trial) then changed = true
+            if piece.finish==8 and carve(piece,hit) then changed=true
+            elseif carve(piece,hit,trial) then changed = true
             else trial[#trial+1] = piece end
         end
         if changed then
@@ -112,29 +113,8 @@ local function repack(e,hits,spawn,stats,total)
         end
     end
     if not last then return total end
-    local made = {}
-    for i=1,#plan,16 do
-        local wire = {}
-        local lo, hi = Vector(16384,16384,16384), Vector(-16384,-16384,-16384)
-        for j=i,math.min(i+15,#plan) do
-            local cell = plan[j]
-            local a,b = cell.lo,cell.hi
-            for axis=1,3 do
-                lo[axis]=math.min(lo[axis],a[axis])
-                hi[axis]=math.max(hi[axis],b[axis])
-            end
-            wire[#wire+1]=string.format("%04x%04x%04x%04x%04x%04x%x%02x%03x",
-                a.x*2+32768,a.y*2+32768,a.z*2+32768,b.x*2+32768,b.y*2+32768,b.z*2+32768,
-                cell.finish,cell.scars,cell.facade)
-        end
-        local part = spawn({pos=(lo+hi)*.5,size=hi-lo,role=0,compound=table.concat(wire)})
-        if not part then
-            for _,item in ipairs(made) do item:Remove() end
-            stats.refused=stats.refused+1
-            return total
-        end
-        made[#made+1]=part
-    end
+    local made=pack(plan,spawn,e.GeoLive,769-total)
+    if not made then stats.refused=stats.refused+1 return total end
     e:SetNotSolid(true)
     e:Remove()
     local dust=EffectData()
@@ -142,10 +122,10 @@ local function repack(e,hits,spawn,stats,total)
     dust:SetNormal(vector_up)
     dust:SetScale(last.radius/48)
     util.Effect("ThumperDust",dust)
-    return total-1+#made
+    return total-1+#made,true
 end
 
-return function(hits, spawn, stats)
+local function excavate(hits, spawn, stats, pack)
     local groups = {}
     local old, plan, accepted = {}, {}, {}
     local total, joins = 0, 0
@@ -173,8 +153,13 @@ return function(hits, spawn, stats)
             end
         end
     end
-    for _,e in ipairs(groups) do total=repack(e,hits,spawn,stats,total) end
-    if #plan==0 then return end
+    local dirty=false
+    for _,e in ipairs(groups) do
+        local changed
+        total,changed=repack(e,hits,spawn,stats,total,pack)
+        dirty=dirty or changed
+    end
+    if #plan==0 then return dirty end
     local freePieces, freeEdicts = 768-total+#plan, 7799-ents.GetEdictCount()
     for _,hit in ipairs(hits) do
         local trial, changed = {}, false
@@ -192,7 +177,7 @@ return function(hits, spawn, stats)
             else stats.refused = stats.refused+1 end
         end
     end
-    if #accepted==0 then return end
+    if #accepted==0 then return dirty end
     joins = joins+compact(plan)
     local created = {}
     for _,piece in ipairs(plan) do
@@ -203,7 +188,7 @@ return function(hits, spawn, stats)
             if not ent then
                 for _,rollback in ipairs(created) do rollback:Remove() end
                 stats.refused = stats.refused+#accepted
-                return
+                return dirty
             end
             created[#created+1] = ent
         end
@@ -222,3 +207,5 @@ return function(hits, spawn, stats)
     end
     return true
 end
+
+return excavate, compact

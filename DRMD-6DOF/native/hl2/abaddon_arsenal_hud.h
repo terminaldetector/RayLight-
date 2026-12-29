@@ -1,3 +1,4 @@
+#include "hl2/abaddon_geo_trace.h"
 #ifndef ABADDON_ARSENAL_HUD_H
 #define ABADDON_ARSENAL_HUD_H
 
@@ -185,7 +186,7 @@ private:
 		char map[MAX_PATH];
 		V_FileBase( engine->GetLevelName(), map, sizeof(map) );
 		const int mode = demolition.IsValid() ? demolition.GetInt() : 0;
-		const bool rockets = plasmaMount == 2 && (mode == 2 || (mode == 1 && !V_strnicmp( map, "d6_geo", 6 )));
+		const bool rockets = plasmaMount == 2 && (mode == 2 || (mode == 1 && (AbaddonGeoLive() || !V_strnicmp( map, "d6_geo", 6 ))));
 		const wchar_t *plasmaName = rockets ? Label( "Abaddon_HudRockets", L"ROCKET" ) :
 			Label( "Abaddon_HudPlasma", L"PLASMA" );
 		const wchar_t *mine = pilot->HasAbaddonGravityMine()

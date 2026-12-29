@@ -3,8 +3,10 @@ AddCSLuaFile("shared.lua")
 include("shared.lua")
 
 local resolve = include("structure.lua")
-local excavate = include("excavation.lua")
-local stats = {joins=0, refused=0}
+local excavate,compact = include("excavation.lua")
+local pack=include("groups.lua")
+local nextFall=0
+local stats = {joins=0, refused=0,fallen=0}
 local structureDirty = false
 local function snap(v) return math.floor(v/16+0.5)*16 end
 local function grid(p) return Vector(snap(p.x), snap(p.y), snap(p.z)) end
@@ -52,7 +54,7 @@ function ENT:Initialize()
 end
 
 function ENT:UpdateTransmitState()
-    return self.GeoRole == 3 and TRANSMIT_ALWAYS or TRANSMIT_PVS
+    return (self.GeoLive or self.GeoRole == 3) and TRANSMIT_ALWAYS or TRANSMIT_PVS
 end
 
 function ENT:Use(activator)
@@ -95,12 +97,19 @@ function ENT:Think()
     if game.GetMap() ~= "d6_geo_orbit" then self.Drift.z = self.Drift.z-600*dt end
     local half, pos = self:GetGeoSize()*.48, self:GetPos()
     local tr = util.TraceHull({start=pos,endpos=pos+self.Drift*dt,mins=-half,maxs=half,
-        filter=self,mask=MASK_SOLID,collisiongroup=COLLISION_GROUP_DEBRIS})
+        ignoreworld=self.GeoLive,filter=self,mask=MASK_SOLID,collisiongroup=COLLISION_GROUP_DEBRIS})
     self:SetPos(tr.HitPos)
     if IsValid(tr.Entity) and tr.Entity:GetClass()=="d6_geomod" and tr.Entity:GetGeoFinish()==8
         and not tr.Entity:IsMarkedForDeletion() then
         tr.Entity:Shatter()
-    elseif tr.Hit or CurTime()-self.Falling>3 then self:Shatter() return end
+    elseif tr.Hit or CurTime()-self.Falling>3 then
+        if not tr.StartSolid and self.Drift.z < -330 and self:GetGeoSize():LengthSqr()>16384
+            and IsValid(tr.Entity) and tr.Entity:GetClass()=="d6_geomod" then
+            hook.Run("D6_GeoBlast",tr.HitPos-vector_up*half.z,32,72)
+        end
+        self:Shatter()
+        return
+    end
     self:NextThink(CurTime()+.04)
     return true
 end
@@ -112,6 +121,7 @@ local function spawn(piece)
     e.GeoDimensions, e.GeoMaterial, e.GeoGroup = piece.size, piece.finish, piece.group
     e.GeoRole, e.GeoCircuit = piece.role, piece.circuit
     e.GeoPacked, e.GeoSurface = piece.compound, piece.facade
+    e.GeoLive = piece.live
     e.GeoCutFaces = piece.scars
     e:Spawn()
     if not IsValid(e) or e:IsMarkedForDeletion() then return end
@@ -134,23 +144,26 @@ local function queue(pos, radius)
 end
 
 hook.Add("Tick", "D6_GeoExcavate", function()
-    if #order == 0 and not structureDirty then return end
+    if #order == 0 and not structureDirty and (nextFall==0 or CurTime()<nextFall) then return end
     local hits = order
     pending, order = {}, {}
-    if (#hits>0 and excavate(hits, spawn, stats)) or structureDirty then resolve() end
+    if not GetGlobalBool("D6GeoLive",false) and (#hits>0 or structureDirty) then resolve(true) end
+    if (#hits>0 and excavate(hits,spawn,stats,pack)) or structureDirty or nextFall>0 then
+        nextFall=resolve(false,spawn,pack,stats) and CurTime()+.1 or 0
+    end
     structureDirty = false
 end)
 hook.Add("PreCleanupMap", "D6_GeoReset", function()
     pending, order, structureDirty = {}, {}, false
-    stats.joins, stats.refused = 0, 0
+    stats.joins, stats.refused, stats.fallen, nextFall = 0, 0, 0, 0
 end)
 
 concommand.Add("d6_geomod_status", function(ply)
     local pieces = ents.FindByClass("d6_geomod")
     local placed = 0
     for _,e in ipairs(pieces) do if e.GeoGroup then placed = placed+1 end end
-    local message = string.format("ABADDON_GEOMOD pieces=%d placed=%d edicts=%d joins=%d refused=%d",
-        #pieces, placed, ents.GetEdictCount(), stats.joins, stats.refused)
+    local message = string.format("ABADDON_GEOMOD pieces=%d placed=%d edicts=%d joins=%d refused=%d fallen=%d live=%s",
+        #pieces, placed, ents.GetEdictCount(), stats.joins, stats.refused, stats.fallen,tostring(GetGlobalBool("D6GeoLive")))
     if IsValid(ply) then ply:PrintMessage(HUD_PRINTCONSOLE,message) else print(message) end
 end)
 
@@ -176,7 +189,7 @@ end
 -- Place a freestanding target on an existing map without touching map I/O.
 -- All descendants retain their group so undo still works after a barrage.
 concommand.Add("d6_geomod_wall", function(ply)
-    if not IsValid(ply) or not (game.SinglePlayer() or ply:IsAdmin()) then return end
+    if GetGlobalBool("D6GeoLive",false) or not IsValid(ply) or not (game.SinglePlayer() or ply:IsAdmin()) then return end
     if #ents.FindByClass("d6_geomod") >= 768 or ents.GetEdictCount() >= 7800 then return end
     local tr = ply:GetEyeTrace()
     if not tr.HitWorld or tr.HitSky or tr.HitNormal.z < 0.95 then return end
@@ -196,4 +209,9 @@ concommand.Add("d6_geomod_wall", function(ply)
     end)
     undo.SetPlayer(ply)
     undo.Finish()
+end)
+
+include("live.lua")(spawn,pack,compact,resolve,function()
+    pending,order,structureDirty,nextFall={},{},false,0
+    stats.fallen=0
 end)

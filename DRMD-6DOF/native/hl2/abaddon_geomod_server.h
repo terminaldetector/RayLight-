@@ -2,6 +2,9 @@
 #define ABADDON_GEOMOD_SERVER_H
 
 #include "igamesystem.h"
+#include "hl2/abaddon_geo_trace.h"
+static void GeoLiveRestore();
+static Vector s_geoEntry;
 #include "entitylist.h"
 #include "abaddon_structure.h"
 #include "hl2/abaddon_geo_cells.h"
@@ -82,6 +85,7 @@ public:
     void OnRestore() OVERRIDE
     {
         BaseClass::OnRestore();
+        if ( m_live ) { s_geoEntry=m_liveEntry; GeoLiveRestore(); }
         if ( Compound() )
         {
             if ( VPhysicsGetObject() ) LoadCells();
@@ -99,10 +103,10 @@ public:
     }
 
     Vector m_size;
-    bool m_placed, m_falling;
+    bool m_placed, m_falling, m_live;
     int m_support, m_circuit;
     float m_fallStart, m_lastMove;
-    Vector m_drift;
+    Vector m_drift, m_liveEntry;
     bool Structural() { return !m_falling && m_support != 3 && !IsMarkedForDeletion(); }
     abaddon::GeoBox Bounds()
     {
@@ -139,10 +143,11 @@ public:
     CNetworkVar( int, m_finish );
     CNetworkVar( int, m_scars );
     // Model-less entities normally have transmission disabled.
-    int UpdateTransmitState() OVERRIDE { return SetTransmitState( m_support == 3 ? FL_EDICT_ALWAYS : FL_EDICT_PVSCHECK ); }
+    int UpdateTransmitState() OVERRIDE { return SetTransmitState( m_live || m_support == 3 ? FL_EDICT_ALWAYS : FL_EDICT_PVSCHECK ); }
     void Spawn() OVERRIDE
     {
         BaseClass::Spawn();
+        if ( m_live ) m_liveEntry=s_geoEntry;
         Precache();
         const float limit=m_support==3 ? 32768.f : Compound() ? 8192.f : 4096.f;
         if ( !m_size.IsValid() || m_size.x <= 0 || m_size.y <= 0 || m_size.z <= 0 ||
@@ -184,10 +189,12 @@ BEGIN_DATADESC( CAbaddonGeo )
     DEFINE_KEYFIELD( m_support, FIELD_INTEGER, "support" ),
     DEFINE_KEYFIELD( m_circuit, FIELD_INTEGER, "circuit" ),
     DEFINE_FIELD( m_scars, FIELD_INTEGER ),
+    DEFINE_FIELD( m_live, FIELD_BOOLEAN ),
     DEFINE_FIELD( m_falling, FIELD_BOOLEAN ),
     DEFINE_FIELD( m_fallStart, FIELD_TIME ),
     DEFINE_FIELD( m_lastMove, FIELD_TIME ),
     DEFINE_FIELD( m_drift, FIELD_VECTOR ),
+    DEFINE_FIELD( m_liveEntry, FIELD_POSITION_VECTOR ),
     DEFINE_THINKFUNC( FallThink ),
     DEFINE_FIELD( m_placed, FIELD_BOOLEAN ),
     DEFINE_KEYFIELD( m_size, FIELD_VECTOR, "dimensions" ),
@@ -227,6 +234,8 @@ void CAbaddonGeo::Drop()
     SetNextThink( gpGlobals->curtime + .04f );
 }
 
+void AbaddonGeoBlast( const Vector &point, float damage, float radius );
+
 void CAbaddonGeo::FallThink()
 {
     const float now = gpGlobals->curtime;
@@ -235,13 +244,22 @@ void CAbaddonGeo::FallThink()
     if ( !AbaddonSpace() ) m_drift.z -= 600.f * dt;
     const Vector pos = GetAbsOrigin(), half = m_size*.48f;
     trace_t tr;
-    UTIL_TraceHull( pos, pos + m_drift*dt, -half, half, MASK_SOLID, this, COLLISION_GROUP_DEBRIS, &tr );
+    GeoTraceHull( pos, pos + m_drift*dt, -half, half, MASK_SOLID, this, COLLISION_GROUP_DEBRIS, &tr );
     UTIL_SetOrigin( this, tr.endpos );
     CAbaddonGeo *pane = dynamic_cast<CAbaddonGeo*>(tr.m_pEnt);
     if ( pane && pane->m_finish == 8 && !pane->IsMarkedForDeletion() ) pane->Shatter();
-    else if ( tr.DidHit() || now-m_fallStart > 3.0f ) { Shatter(); return; }
+    else if ( tr.DidHit() || now-m_fallStart > 3.0f )
+    {
+        if ( pane && pane->Structural() && m_drift.z < -330 && !tr.startsolid && m_size.LengthSqr()>16384 )
+            AbaddonGeoBlast(tr.endpos-half.z*Vector(0,0,1),32,72);
+        Shatter();
+        return;
+    }
     SetNextThink( now + .04f );
 }
+
+#include "abaddon_geo_groups.h"
+#include "abaddon_geo_live.h"
 
 static void AbaddonCheckStructure()
 {
@@ -329,15 +347,7 @@ class CAbaddonExcavation : public CAutoGameSystemPerFrame
         for ( int i=0; i<source->m_cells.Count(); ++i )
         {
             const abaddon::GeoCell &c=source->m_cells[i];
-            Piece p={};
-            for ( int j=0; j<3; ++j )
-            {
-                p.bounds.lo[j]=c.lo[j];
-                p.bounds.hi[j]=c.hi[j];
-            }
-            p.finish=c.finish;
-            p.scars=c.scars;
-            p.facade=c.facade;
+            Piece p=GeoUnpack(c);
             p.original=i;
             parts.AddToTail(p);
         }
@@ -353,6 +363,7 @@ class CAbaddonExcavation : public CAutoGameSystemPerFrame
                 const Piece &p=parts[j];
                 if ( !cut.Carve(p.bounds,hit.point.Base(),hit.radius) ) { next.AddToTail(p); continue; }
                 changed=true;
+                if ( p.finish==8 ) continue;
                 for ( int k=0; k<cut.count; ++k ) next.AddToTail(p.Slice(cut.pieces[k]));
             }
             if ( !changed ) continue;
@@ -369,43 +380,13 @@ class CAbaddonExcavation : public CAutoGameSystemPerFrame
         }
         if ( last<0 ) return;
         CUtlVector<CAbaddonGeo*> made;
-        for ( int i=0; i<parts.Count(); i+=abaddon::GeoCells )
+        if ( !GeoPack(parts.Base(),parts.Count(),source->m_live,made) )
         {
-            CAbaddonGeo *e=static_cast<CAbaddonGeo*>(CreateEntityByName("d6_geomod"));
-            if ( e )
-            {
-                Vector lo(16384,16384,16384), hi=-lo;
-                char *wire=e->m_compound.GetForModify();
-                for ( int k=i; k<MIN(i+abaddon::GeoCells,parts.Count()); ++k )
-                {
-                    const Piece &p=parts[k];
-                    for ( int j=0; j<3; ++j )
-                    {
-                        lo[j]=MIN(lo[j],p.bounds.lo[j]);
-                        hi[j]=MAX(hi[j],p.bounds.hi[j]);
-                    }
-                    for ( int j=0; j<6; ++j )
-                    {
-                        float x=(j<3 ? p.bounds.lo : p.bounds.hi)[j%3];
-                        Q_snprintf(wire,5,"%04x",32768+(int)(x*2));
-                        wire+=4;
-                    }
-                    Q_snprintf(wire,7,"%x%02x%03x",p.finish,p.scars,p.facade);
-                    wire+=6;
-                }
-                e->SetAbsOrigin((hi+lo)*.5f);
-                e->m_size=hi-lo;
-                if ( DispatchSpawn(e)>=0 && !e->IsMarkedForDeletion() )
-                {
-                    made.AddToTail(e);
-                    continue;
-                }
-                UTIL_Remove(e);
-            }
-            for ( int j=0; j<made.Count(); ++j ) UTIL_Remove(made[j]);
+            GeoRollback(made);
             ++m_refused;
             return;
         }
+        s_structureDirty=true;
         total+=made.Count()-1;
         source->SetSolid(SOLID_NONE);
         UTIL_Remove(source);
@@ -450,6 +431,7 @@ class CAbaddonExcavation : public CAutoGameSystemPerFrame
             piece.original = old.AddToTail(wall);
             plan.AddToTail(piece);
         }
+
         for ( int g=0; g<groups.Count(); ++g ) Repack(groups[g],total);
         if ( !old.Count() ) return;
         // Keep prior successful holes even if the next impact cannot be reserved.
@@ -555,11 +537,18 @@ public:
         Hit hit = {center, radius};
         m_queue.AddToTail( hit );
     }
-    void LevelShutdownPreEntity() OVERRIDE { m_queue.RemoveAll(); s_structureDirty = false; m_joins = m_refused = 0; }
+    void LevelShutdownPreEntity() OVERRIDE { m_queue.RemoveAll(); s_structureDirty = false; m_joins = m_refused = s_geoFallen = 0; s_nextFall=0; GeoLiveReset(); }
     void FrameUpdatePostEntityThink() OVERRIDE
     {
+        if ( d6_geomod_active.GetBool()!=s_geoLive ) d6_geomod_active.SetValue(s_geoLive?1:0);
+        if ( !s_geoLive && (m_queue.Count() || s_structureDirty) ) GeoCheckGroups(true);
         if ( m_queue.Count() ) Excavate();
         m_queue.RemoveAll();
+        if ( s_structureDirty || (s_nextFall>0 && gpGlobals->curtime>=s_nextFall) )
+        {
+            s_nextFall=0;
+            GeoCheckGroups(false);
+        }
         if ( s_structureDirty ) { s_structureDirty = false; AbaddonCheckStructure(); }
     }
 };
@@ -587,6 +576,7 @@ CON_COMMAND( d6_geomod_status, "Print live GeoMod pieces and Source edict usage"
 {
     int placed;
     const int count = AbaddonGeoCount( false, placed );
+    Msg("ABADDON_GEOMOD live=%d fallen=%d\n",AbaddonGeoLive()?1:0,s_geoFallen);
     Msg( "ABADDON_GEOMOD pieces=%d placed=%d edicts=%d/%d joins=%d refused=%d\n", count, placed,
         gEntList.NumberOfEdicts(), MAX_EDICTS, s_excavation.Joins(), s_excavation.Refused() );
 }
@@ -604,7 +594,7 @@ CON_COMMAND( d6_geomod_wall, "Aim at flat ground to place a destructible panel" 
 {
     CBasePlayer *pilot = UTIL_GetCommandClient();
     int placed;
-    if ( !pilot || !pilot->IsAlive() || gpGlobals->maxClients != 1 ||
+    if ( AbaddonGeoLive() || !pilot || !pilot->IsAlive() || gpGlobals->maxClients != 1 ||
          AbaddonGeoCount( false, placed ) >= 768 || gEntList.NumberOfEdicts() >= MAX_EDICTS-192 ) return;
     Vector aim;
     AngleVectors( pilot->EyeAngles(), &aim );

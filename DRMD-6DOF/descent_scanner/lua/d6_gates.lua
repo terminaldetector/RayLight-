@@ -103,7 +103,7 @@ end
 
 local function blocked(point, hull, filter, mask)
     if not util.IsInWorld(point) then return true end
-    local tr = util.TraceHull({start=point,endpos=point,mins=-hull,maxs=hull,filter=filter,mask=mask})
+    local tr = util.TraceHull({ignoreworld=GetGlobalBool("D6GeoLive",false),start=point,endpos=point,mins=-hull,maxs=hull,filter=filter,mask=mask})
     return tr.StartSolid or tr.AllSolid or tr.Hit
 end
 
@@ -111,7 +111,7 @@ function G.FinishPlayerMove(ply, move, dt, velocity)
     if dt > 0 then
         local mins, maxs = D6_Spatial.PlayerHull(ply)
         local from = move:GetOrigin()
-        local trace = util.TraceHull({start=from, endpos=from+velocity*dt,
+        local trace = util.TraceHull({ignoreworld=GetGlobalBool("D6GeoLive",false),start=from, endpos=from+velocity*dt,
             mins=mins,maxs=maxs,filter=ply,mask=MASK_PLAYERSOLID})
         move:SetOrigin(trace.HitPos)
     end
@@ -129,7 +129,7 @@ function G.MovePlayer(ply, move, cmd, dt, velocity, walking)
     local to = from + velocity*dt
     local entry, exit, u, v, fraction = findCrossing(from, to, hull, 1, nil, nil, walking)
     if not entry then return false end
-    local path = util.TraceHull({start=from,endpos=LerpVector(fraction,from,to),
+    local path = util.TraceHull({ignoreworld=GetGlobalBool("D6GeoLive",false),start=from,endpos=LerpVector(fraction,from,to),
         mins=-hull,maxs=hull,filter=ply,mask=MASK_PLAYERSOLID})
     local dest = exitPoint(exit,u,v,hull)
     if path.Hit or path.StartSolid or blocked(dest,hull,ply,MASK_PLAYERSOLID) then return false end
@@ -169,6 +169,7 @@ function G.MovePlayer(ply, move, cmd, dt, velocity, walking)
 end
 
 local playerExits = setmetatable({}, {__mode="k"})
+function G.HasPendingMove(ply) return playerExits[ply]~=nil end
 function G.MoveFlightPlayer(ply, move, cmd, dt, velocity)
     local crossed, remaining, fullVelocity = G.MovePlayer(ply, move, cmd, dt, velocity)
     playerExits[ply] = crossed and {duration=dt*remaining, velocity=fullVelocity} or nil
@@ -252,7 +253,7 @@ function G.FindSurface(ply)
         if not sample.HitWorld or sample.HitSky or sample.StartSolid or sample.HitNormal:Dot(normal) < 0.97 then return end
     end
     local center = trace.HitPos + normal*22
-    local free = util.TraceHull({start=center, endpos=center, mins=Vector(-12,-12,-12),
+    local free = util.TraceHull({ignoreworld=GetGlobalBool("D6GeoLive",false),start=center, endpos=center, mins=Vector(-12,-12,-12),
         maxs=Vector(12,12,12), filter=ply, mask=MASK_PLAYERSOLID})
     if free.Hit or free.StartSolid then return end
     return trace.HitPos + normal*1.4, angles
@@ -416,7 +417,7 @@ function G.FlightRoute(actor, from, goal)
     if not r or r >= G.width then return end
     local hull = Vector(r,r,r)
     local function clear(a,b)
-        local tr = util.TraceHull({start=a,endpos=b,mins=-hull,maxs=hull,filter=actor,mask=MASK_NPCSOLID})
+        local tr = util.TraceHull({ignoreworld=GetGlobalBool("D6GeoLive",false),start=a,endpos=b,mins=-hull,maxs=hull,filter=actor,mask=MASK_NPCSOLID})
         return not tr.Hit and not tr.StartSolid
     end
     local best = clear(from,goal) and from:Distance(goal) or math.huge
@@ -467,7 +468,7 @@ hook.Add("Tick","D6_GateRigidBodies",function()
             if blocked(dest,hull,ent,MASK_SOLID) then continue end
             local old, new = gate:GetAngles(), exit:GetAngles()
             local remainder = G.Rotate((center-state.center)*(1-frac),old,new)
-            local sweep = util.TraceHull({start=dest,endpos=dest+remainder,mins=-hull,maxs=hull,
+            local sweep = util.TraceHull({ignoreworld=GetGlobalBool("D6GeoLive",false),start=dest,endpos=dest+remainder,mins=-hull,maxs=hull,
                 filter=ent,mask=MASK_SOLID})
             dest = sweep.HitPos
             local offset = G.Rotate(center-ent:GetPos(),old,new)

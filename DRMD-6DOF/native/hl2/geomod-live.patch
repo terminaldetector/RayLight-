@@ -1,0 +1,155 @@
+diff --git a/src/game/client/viewrender.cpp b/src/game/client/viewrender.cpp
+--- a/src/game/client/viewrender.cpp
++++ b/src/game/client/viewrender.cpp
+@@ -82,4 +82,6 @@
+ #endif
+ 
++#include "hl2/abaddon_geo_trace.h"
++
+ // memdbgon must be the last include file in a .cpp file!!!
+ #include "tier0/memdbgon.h"
+@@ -1798,10 +1800,10 @@
+ 	{
+ 		// Pass array or vis origins to merge
+-		render->ViewSetupVisEx( ShouldForceNoVis(), pCustomVisibility->m_nNumVisOrigins, pCustomVisibility->m_rgVisOrigins, visFlags );
++		render->ViewSetupVisEx( ShouldForceNoVis() || AbaddonGeoLive(), pCustomVisibility->m_nNumVisOrigins, pCustomVisibility->m_rgVisOrigins, visFlags );
+ 	}
+ 	else
+ 	{
+ 		// Use render origin as vis origin by default
+-		render->ViewSetupVisEx( ShouldForceNoVis(), 1, &view.origin, visFlags );
++		render->ViewSetupVisEx( ShouldForceNoVis() || AbaddonGeoLive(), 1, &view.origin, visFlags );
+ 	}
+ }
+@@ -3546,5 +3548,15 @@
+ void CRendering3dView::DrawWorld( float waterZAdjust )
+ {
+-	VPROF_INCREMENT_COUNTER( "RenderWorld", 1 );
++	if ( AbaddonGeoLive() )
++    {
++        if ( g_CurrentViewID == VIEW_MAIN )
++        {
++            CMatRenderContextPtr context(materials);
++            context->ClearColor4ub(66,94,123,255);
++            context->ClearBuffers(true,false,false);
++        }
++        return;
++    }
++    VPROF_INCREMENT_COUNTER( "RenderWorld", 1 );
+ 	VPROF_BUDGET( "DrawWorld", VPROF_BUDGETGROUP_WORLD_RENDERING );
+ 	if( !r_drawopaqueworld.GetBool() )
+@@ -4174,5 +4186,5 @@
+ 		{
+ 			// Now draw the surfaces in this leaf
+-			render->DrawTranslucentSurfaces( m_pWorldRenderList, nActualLeafIndex, m_DrawFlags, bShadowDepth );
++			if ( !AbaddonGeoLive() ) render->DrawTranslucentSurfaces( m_pWorldRenderList, nActualLeafIndex, m_DrawFlags, bShadowDepth );
+ 		}
+ 	}
+@@ -4198,5 +4210,5 @@
+ 
+ 			// Now draw the surfaces in this leaf
+-			render->DrawTranslucentSurfaces( m_pWorldRenderList, nActualLeafIndex, nEngineDrawFlags, bShadowDepth );
++			if ( !AbaddonGeoLive() ) render->DrawTranslucentSurfaces( m_pWorldRenderList, nActualLeafIndex, nEngineDrawFlags, bShadowDepth );
+ 		}
+ 
+diff --git a/src/game/shared/baseentity_shared.cpp b/src/game/shared/baseentity_shared.cpp
+--- a/src/game/shared/baseentity_shared.cpp
++++ b/src/game/shared/baseentity_shared.cpp
+@@ -55,4 +55,6 @@
+ 
+ #include "rumble_shared.h"
++
++#include "hl2/abaddon_geo_trace.h"
+ 
+ // memdbgon must be the last include file in a .cpp file!!!
+@@ -1571,4 +1573,8 @@
+ public:
+ 	CBulletsTraceFilter( int collisionGroup ) : CTraceFilterSimpleList( collisionGroup ) {}
++    TraceType_t GetTraceType() const OVERRIDE
++    {
++        return AbaddonGeoLive() ? TRACE_ENTITIES_ONLY : CTraceFilterSimpleList::GetTraceType();
++    }
+ 
+ 	bool ShouldHitEntity( IHandleEntity *pHandleEntity, int contentsMask )
+@@ -1591,5 +1597,13 @@
+ };
+ #else
+-typedef CTraceFilterSimpleList CBulletsTraceFilter;
++class CBulletsTraceFilter : public CTraceFilterSimpleList
++{
++public:
++    explicit CBulletsTraceFilter( int group ) : CTraceFilterSimpleList(group) {}
++    TraceType_t GetTraceType() const OVERRIDE
++    {
++        return AbaddonGeoLive() ? TRACE_ENTITIES_ONLY : CTraceFilterSimpleList::GetTraceType();
++    }
++};
+ #endif
+ 
+diff --git a/src/game/shared/gamemovement.cpp b/src/game/shared/gamemovement.cpp
+--- a/src/game/shared/gamemovement.cpp
++++ b/src/game/shared/gamemovement.cpp
+@@ -20,4 +20,6 @@
+ #endif
+ 
++#include "hl2/abaddon_geo_trace.h"
++
+ // memdbgon must be the last include file in a .cpp file!!!
+ #include "tier0/memdbgon.h"
+@@ -778,5 +780,5 @@
+ 	Ray_t ray;
+ 	ray.Init( start, end, GetPlayerMins(), GetPlayerMaxs() );
+-	UTIL_TraceRay( ray, fMask, mv->m_nPlayerHandle.Get(), collisionGroup, &pm );
++	GeoTraceRay( ray, fMask, mv->m_nPlayerHandle.Get(), collisionGroup, &pm );
+ }
+ #endif
+@@ -786,5 +788,5 @@
+ 	Ray_t ray;
+ 	ray.Init( pos, pos, GetPlayerMins(), GetPlayerMaxs() );
+-	UTIL_TraceRay( ray, PlayerSolidMask(), mv->m_nPlayerHandle.Get(), collisionGroup, &pm );
++	GeoTraceRay( ray, PlayerSolidMask(), mv->m_nPlayerHandle.Get(), collisionGroup, &pm );
+ 	if ( (pm.contents & PlayerSolidMask()) && pm.m_pEnt )
+ 	{
+@@ -3654,5 +3656,5 @@
+ 	maxs.Init( MIN( 0, maxsSrc.x ), MIN( 0, maxsSrc.y ), maxsSrc.z );
+ 	ray.Init( start, end, mins, maxs );
+-	UTIL_TraceRay( ray, fMask, player, collisionGroup, &pm );
++	GeoTraceRay( ray, fMask, player, collisionGroup, &pm );
+ 	if ( pm.m_pEnt && pm.plane.normal[2] >= 0.7)
+ 	{
+@@ -3666,5 +3668,5 @@
+ 	maxs = maxsSrc;
+ 	ray.Init( start, end, mins, maxs );
+-	UTIL_TraceRay( ray, fMask, player, collisionGroup, &pm );
++	GeoTraceRay( ray, fMask, player, collisionGroup, &pm );
+ 	if ( pm.m_pEnt && pm.plane.normal[2] >= 0.7)
+ 	{
+@@ -3678,5 +3680,5 @@
+ 	maxs.Init( MIN( 0, maxsSrc.x ), maxsSrc.y, maxsSrc.z );
+ 	ray.Init( start, end, mins, maxs );
+-	UTIL_TraceRay( ray, fMask, player, collisionGroup, &pm );
++	GeoTraceRay( ray, fMask, player, collisionGroup, &pm );
+ 	if ( pm.m_pEnt && pm.plane.normal[2] >= 0.7)
+ 	{
+@@ -3690,5 +3692,5 @@
+ 	maxs.Init( maxsSrc.x, MIN( 0, maxsSrc.y ), maxsSrc.z );
+ 	ray.Init( start, end, mins, maxs );
+-	UTIL_TraceRay( ray, fMask, player, collisionGroup, &pm );
++	GeoTraceRay( ray, fMask, player, collisionGroup, &pm );
+ 	if ( pm.m_pEnt && pm.plane.normal[2] >= 0.7)
+ 	{
+@@ -4910,5 +4912,5 @@
+ 	Ray_t ray;
+ 	ray.Init( start, end, GetPlayerMins(), GetPlayerMaxs() );
+-	UTIL_TraceRay( ray, fMask, mv->m_nPlayerHandle.Get(), collisionGroup, &pm );
++	GeoTraceRay( ray, fMask, mv->m_nPlayerHandle.Get(), collisionGroup, &pm );
+ 
+ }
+@@ -4925,5 +4927,4 @@
+ 	Ray_t ray;
+ 	ray.Init( start, end, mins, maxs );
+-	UTIL_TraceRay( ray, fMask, mv->m_nPlayerHandle.Get(), collisionGroup, &pm );
+-}
+-
++	GeoTraceRay( ray, fMask, mv->m_nPlayerHandle.Get(), collisionGroup, &pm );
++}

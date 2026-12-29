@@ -11,7 +11,7 @@ enum { GeoCellBytes=30, GeoCells=16, GeoWire=GeoCellBytes*GeoCells+1 };
 struct GeoCell
 {
     Vector lo,hi;
-    int finish,scars,facade;
+    int finish,scars,facade,support;
     static int Read( const char *&p, int width )
     {
         int result=0;
@@ -41,7 +41,9 @@ struct GeoCell
             c.finish=Read(s,1);
             c.scars=Read(s,2);
             c.facade=Read(s,3);
-            if ( c.finish<0 || c.scars<0 || c.scars>63 || c.facade<0 ) return 0;
+            if ( c.finish<0 || c.scars<0 || c.scars>191 || c.facade<0 ) return 0;
+            c.support=c.scars>>6;
+            c.scars&=63;
         }
         return n;
     }

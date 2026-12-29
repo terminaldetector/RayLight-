@@ -40,7 +40,7 @@ static void AbaddonTraceBolt( const Vector &start, const Vector &end, float radi
 {
 	const Vector bounds( radius, radius, radius );
 	CTraceFilterSkipTwoEntities filter( bolt, owner, COLLISION_GROUP_PROJECTILE );
-	UTIL_TraceHull( start, end, -bounds, bounds, MASK_SHOT_HULL, &filter, trace );
+	GeoTraceHull( start, end, -bounds, bounds, MASK_SHOT_HULL, &filter, trace );
 }
 
 class CAbaddonFlightBolt : public CBaseAnimating
@@ -341,7 +341,7 @@ void CAbaddonFlightBolt::PlasmaSplash( const Vector &origin, CBaseEntity *owner,
 		if ( distance >= m_flSplashRadius )
 			continue;
 		trace_t cover;
-		UTIL_TraceLine( origin, point, MASK_SHOT_HULL, &filter, &cover );
+		GeoTraceLine( origin, point, MASK_SHOT_HULL, &filter, &cover );
 		if ( cover.startsolid || ( cover.DidHit() && cover.m_pEnt != target ) )
 			continue;
 

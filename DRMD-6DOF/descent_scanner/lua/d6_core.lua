@@ -377,7 +377,7 @@ if SERVER then
         ply.D6Vel = vel
 
         local crossed = D6_Gates.MoveFlightPlayer(ply, move, command, dt, vel)
-        if not crossed then
+        if not crossed and not GetGlobalBool("D6GeoLive",false) then
             local impact = util.TraceHull({start = origin, endpos = origin + vel*dt, filter = ply,
                 mins = mins, maxs = maxs, mask = MASK_PLAYERSOLID_BRUSHONLY})
             local inward = impact.Hit and vel:Dot(impact.HitNormal) or 0
@@ -398,3 +398,51 @@ if SERVER then
 end
 
 print("[D6] d6_core.lua OK")
+
+-- In a live scene Source's ordinary walking trace still sees the unmodified
+-- BSP. Sweep the same player hull against entities and consume the remainder
+-- of each tick along the hit plane. Gate and surface moves retain ownership.
+hook.Add("Move","D6_GeoLiveMove",function(ply,mv)
+    if not GetGlobalBool("D6GeoLive",false) or not ply:Alive() or ply:InVehicle() or ply:IsFrozen()
+        or ply:GetMoveType()~=MOVETYPE_WALK or D6_Spatial.OwnsMove(ply) or D6_Gates.HasPendingMove(ply) then return end
+    local a,b=D6_Spatial.PlayerHull(ply)
+    local pos,vel,dt=mv:GetOrigin(),mv:GetVelocity(),engine.TickInterval()
+    local flying=ply.D6On or ply:GetNWBool("D6On")
+    local function trace(dest)
+        return util.TraceHull({start=pos,endpos=dest,mins=a,maxs=b,filter=ply,mask=MASK_PLAYERSOLID,
+            collisiongroup=COLLISION_GROUP_PLAYER_MOVEMENT,ignoreworld=true})
+    end
+    if not flying then
+        local floorHit=trace(pos-vector_up*2)
+        local onGround=floorHit.Hit and floorHit.HitNormal.z>.7 and vel.z<=0
+        local view=Angle(0,mv:GetMoveAngles().y,0)
+        local wish=view:Forward()*mv:GetForwardSpeed()+view:Right()*mv:GetSideSpeed()
+        local speed=math.min(wish:Length(),mv:KeyDown(IN_SPEED) and ply:GetRunSpeed() or ply:GetWalkSpeed())
+        local target=wish:GetNormalized()*speed
+        local gain=math.min(1,dt*(onGround and 18 or 4))
+        vel.x,vel.y=Lerp(gain,vel.x,target.x),Lerp(gain,vel.y,target.y)
+        if onGround then
+            vel.z=mv:KeyPressed(IN_JUMP) and ply:GetJumpPower() or 0
+            ply:SetGroundEntity(vel.z==0 and floorHit.Entity or NULL)
+        else
+            ply:SetGroundEntity(NULL)
+            vel.z=vel.z-GetConVar("sv_gravity"):GetFloat()*dt
+        end
+    end
+    for i=1,4 do
+        if dt<=0 or vel:LengthSqr()<.001 then break end
+        local tr=trace(pos+vel*dt)
+        if tr.StartSolid then vel=Vector() break end
+        pos=tr.HitPos
+        if not tr.Hit then break end
+        pos=pos+tr.HitNormal*.03125
+        dt=dt*(1-tr.Fraction)
+        local inward=vel:Dot(tr.HitNormal)
+        if inward>=0 then break end
+        vel=vel-tr.HitNormal*inward
+    end
+    if flying and SERVER then ply.D6Vel=vel end
+    mv:SetOrigin(pos)
+    mv:SetVelocity(vel)
+    return true
+end)

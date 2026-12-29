@@ -7,9 +7,13 @@
 
 #include "hl2/abaddon_geo_cells.h"
 #include "igamesystem.h"
+#include "hl2/abaddon_geo_trace.h"
 #include "filesystem.h"
 #include "materialsystem/imaterialvar.h"
 #include "materialsystem/itexture.h"
+
+static ConVar d6_geomod_active("d6_geomod_active","0",FCVAR_REPLICATED|FCVAR_DONTRECORD,"GeoMod session state");
+bool AbaddonGeoLive() { return d6_geomod_active.GetBool() && engine->IsInGame(); }
 
 // Resolve the compiler's one-based string table ID in the mounted map. Keep
 // the installed texture and project it in world space instead of stretching

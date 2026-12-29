@@ -64,6 +64,7 @@ end
 
 -- Match native world-space UVs. Splitting a panel never stretches the rivets.
 function ENT:Draw()
+    if self.GeoCells and GetGlobalBool("D6GeoLive",false) then return end
     if self.GeoCells then
         for _,cell in ipairs(self.GeoCells) do
             self:DrawBox(cell.lo,cell.hi,cell.finish,cell.scars,cell.facade)
@@ -132,3 +133,23 @@ function ENT:DrawFaces(lo,hi,size,f,mat,tint,scars,broken,count,original)
     end
     mesh.End()
 end
+
+-- Opaque BSP has just been submitted. Discard its depth as well as its
+-- pixels and submit the replacement even inside leaves hidden by old PVS.
+hook.Add("PreDrawOpaqueRenderables","D6_GeoLiveWorld",function(depth,sky)
+    if depth or sky or not GetGlobalBool("D6GeoLive",false) then return end
+    render.Clear(66,94,123,255,true,true)
+    local eye,look=EyePos(),EyeAngles():Forward()
+    for _,e in ipairs(ents.FindByClass("d6_geomod")) do
+        if e.GeoCells then
+            local half=e:GetGeoSize()*.5
+            if (e:GetPos()-eye):Dot(look)>=-half:Length() then
+                for _,c in ipairs(e.GeoCells) do
+                    if ((c.lo+c.hi)*.5-eye):Dot(look)>=-(c.hi-c.lo):Length()*.5 then
+                        e:DrawBox(c.lo,c.hi,c.finish,c.scars,c.facade)
+                    end
+                end
+            end
+        end
+    end
+end)

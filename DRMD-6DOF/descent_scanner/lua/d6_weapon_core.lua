@@ -162,6 +162,7 @@ end
 -- Stock scanner hitboxes don't extend to the custom chassis. Test the armour and pods
 -- against the segment after the native trace so map cover and intervening hits still win.
 function D6_Wep.CombatTrace(data)
+    if GetGlobalBool("D6GeoLive",false) then data.ignoreworld=true end
     local result = data.mins and util.TraceHull(data) or util.TraceLine(data)
     if result.StartSolid or not next(enforcerHulls) then return result end
     local delta = data.endpos - data.start
@@ -340,7 +341,7 @@ if SERVER then
 
     function D6_Wep.DeployPoint(ply, wanted, radius)
         local extents = Vector(radius, radius, radius)
-        local tr = util.TraceHull({start = ply:GetShootPos(), endpos = wanted, filter = ply,
+        local tr = util.TraceHull({ignoreworld=GetGlobalBool("D6GeoLive",false),start = ply:GetShootPos(), endpos = wanted, filter = ply,
             mins = -extents, maxs = extents, mask = MASK_SOLID})
         if tr.StartSolid then return end
         if tr.Hit then return tr.HitPos + tr.HitNormal*2 end
@@ -350,12 +351,12 @@ if SERVER then
     function D6_Wep.FindBlink(ply, direction, range)
         local origin = ply:GetPos()
         local mins, maxs = ply:GetHull()
-        local tr = util.TraceHull({start = origin, endpos = origin + direction*range,
+        local tr = util.TraceHull({ignoreworld=GetGlobalBool("D6GeoLive",false),start = origin, endpos = origin + direction*range,
             mins = mins, maxs = maxs, filter = ply, mask = MASK_PLAYERSOLID})
         if tr.StartSolid then return end
         local dest = tr.Hit and tr.HitPos + tr.HitNormal*5 or tr.HitPos
-        if dest:DistToSqr(origin) < 50^2 or not util.IsInWorld(dest) then return end
-        local clearance = util.TraceHull({start = dest, endpos = dest, mins = mins, maxs = maxs,
+        if dest:DistToSqr(origin) < 50^2 or (not GetGlobalBool("D6GeoLive",false) and not util.IsInWorld(dest)) then return end
+        local clearance = util.TraceHull({ignoreworld=GetGlobalBool("D6GeoLive",false),start = dest, endpos = dest, mins = mins, maxs = maxs,
             filter = ply, mask = MASK_PLAYERSOLID})
         if not clearance.Hit then return dest end
     end
@@ -604,7 +605,7 @@ if SERVER then
             or e.D6_EpisodeTarget or e:GetClass() == "func_breakable" or e:GetClass() == "func_breakable_surf"
             or (e:GetClass() == "prop_physics" and e:GetModel() == "models/props_c17/oildrum001_explosive.mdl")) then
                 local toward = e:WorldSpaceCenter() - center
-                local tr = util.TraceLine({start = center + toward:GetNormalized()*2, endpos = e:WorldSpaceCenter(),
+                local tr = util.TraceLine({ignoreworld=GetGlobalBool("D6GeoLive",false),start = center + toward:GetNormalized()*2, endpos = e:WorldSpaceCenter(),
                     filter = inflictor, mask = MASK_SHOT})
                 if not tr.Hit or tr.Entity == e then
                     local dmg = baseDmg + splashDmg * math.max(0, 1 - toward:Length()/radius)

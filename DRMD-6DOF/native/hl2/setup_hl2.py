@@ -12,6 +12,10 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 HEADERS = {
+    "abaddon_geo_trace.h": "src/game/shared/hl2/abaddon_geo_trace.h",
+    "abaddon_geo_groups.h": "src/game/server/hl2/abaddon_geo_groups.h",
+    "abaddon_geo_live.h": "src/game/server/hl2/abaddon_geo_live.h",
+
     "abaddon_geo_cells.h": "src/game/shared/hl2/abaddon_geo_cells.h",
     "abaddon_world.h": "src/game/server/hl2/abaddon_world.h",
     "abaddon_structure.h": "src/game/server/hl2/abaddon_structure.h",
@@ -51,6 +55,7 @@ HEADERS = {
 def overlay_patch():
     patch = (HERE / "source-2013-sp.patch").read_bytes()
     patch += (HERE / "hud-desktop.patch").read_bytes()
+    patch += (HERE / "geomod-live.patch").read_bytes()
     for name, target in HEADERS.items():
         lines = (HERE / name).read_bytes().splitlines(keepends=True)
         header = (

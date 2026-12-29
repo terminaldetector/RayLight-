@@ -31,8 +31,8 @@ function ENT:BuildGeoCells(wire)
         local scars = tonumber(wire:sub(i+25,i+26),16)
         local facade = tonumber(wire:sub(i+27,i+29),16)
         local size = hi-lo
-        if math.min(size.x,size.y,size.z)<=0 or math.max(size.x,size.y,size.z)>4096 or scars>63 then return false end
-        cells[#cells+1] = {lo=lo,hi=hi,finish=finish,scars=scars,facade=facade,role=0,circuit=0,original=self}
+        if math.min(size.x,size.y,size.z)<=0 or math.max(size.x,size.y,size.z)>4096 or scars>191 then return false end
+        cells[#cells+1] = {lo=lo,hi=hi,finish=finish,scars=scars%64,facade=facade,role=math.floor(scars/64),circuit=0,original=self}
         local verts = {}
         for k=0,7 do
             verts[k+1] = Vector(k%2==0 and lo.x or hi.x, bit.band(k,2)==0 and lo.y or hi.y,

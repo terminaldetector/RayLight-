@@ -56,6 +56,20 @@ int main()
     GeoSupport cap[] = { {{{0,0,48},{16,16,64}},0,0,false}, {{{0,0,64},{80,16,80}},1,0,false} };
     GeoSupport::Resolve(cap,2);
     assert(!cap[0].fixed && !cap[1].fixed);
+    // Indices deliberately straddle network packets. Disconnect one column,
+    // then both. A suspended slab and its upper floor lose support together.
+    for (int remaining=2;remaining>=0;--remaining)
+    {
+        GeoSupport tower[] = {
+            {{{0,0,128},{96,32,144}},33,0,false},
+            {{{40,0,80},{56,32,128}},18,0,false},
+            {{{0,0,64},{96,32,80}},17,0,false},
+            {{{0,0,0},{16,32,64}},0,0,true},
+            {{{80,0,0},{96,32,64}},1,0,true}
+        };
+        GeoSupport::Resolve(tower,3+remaining);
+        for (int i=0;i<3+remaining;++i) assert(tower[i].fixed==(remaining>0));
+    }
     const GeoBox wall = {{-192, 0, -192}, {192, 64, 192}};
     const float impact[3] = {0, -8, 0};
     GeoCut cut;

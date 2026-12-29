@@ -601,13 +601,14 @@ index e7583f5..f6971e9 100644
  END_SEND_TABLE()
  
  
-@@ -435,6 +477,20 @@ void CHL2_Player::Precache( void )
+@@ -435,6 +477,21 @@ void CHL2_Player::Precache( void )
  	PrecacheScriptSound( "HL2Player.TrainUse" );
  	PrecacheScriptSound( "HL2Player.Use" );
  	PrecacheScriptSound( "HL2Player.BurnPain" );
 +	PrecacheScriptSound( "Weapon_SMG1.Single" );
 +	PrecacheScriptSound( "Weapon_AR2.Single" );
 +	UTIL_PrecacheOther( "abaddon_flight_bolt" );
++	UTIL_PrecacheOther( "d6_geomod" );
 +	UTIL_PrecacheOther( "abaddon_flight_mine" );
 +	UTIL_PrecacheOther( "abaddon_support" );
 +	UTIL_PrecacheOther( "weapon_d6_phasegate" );
@@ -913,7 +914,7 @@ index e7583f5..f6971e9 100644
 +{
 +	trace_t trace;
 +	const Vector extents( radius, radius, radius );
-+	UTIL_TraceHull( start, end, -extents, extents, MASK_SHOT_HULL, pilot, COLLISION_GROUP_NONE, &trace );
++	GeoTraceHull( start, end, -extents, extents, MASK_SHOT_HULL, pilot, COLLISION_GROUP_NONE, &trace );
 +	return !trace.DidHit();
 +}
 +
@@ -1002,7 +1003,7 @@ index e7583f5..f6971e9 100644
 +	const Vector eye = EyePosition();
 +	const abaddon::FlightBasis basis = {AbaddonOffset( forward ), AbaddonOffset( right ), AbaddonOffset( up )};
 +	trace_t aim;
-+	UTIL_TraceLine( eye, eye + forward * abaddon::MountRange, MASK_SHOT, this, COLLISION_GROUP_NONE, &aim );
++	GeoTraceLine( eye, eye + forward * abaddon::MountRange, MASK_SHOT, this, COLLISION_GROUP_NONE, &aim );
 +	const Vector aimPoint = eye + forward * MAX( aim.fraction * abaddon::MountRange, 96.0f );
 +	const AbaddonBoltSpec kinetic = {ABADDON_BOLT_KINETIC, abaddon::MountDamage, 0.0f, 0.0f, 3.0f, abaddon::MountRange, 5.0f};
 +	const AbaddonBoltSpec plasmaBolt = {ABADDON_BOLT_PLASMA, 45.0f, 25.0f, 120.0f, 8.0f, abaddon::MountRange, 5.0f};
@@ -1019,7 +1020,7 @@ index e7583f5..f6971e9 100644
 +			continue;
 +
 +		const bool rocket = plasma && i == 2 && ( d6_geomod_rockets.GetInt() == 2 ||
-+			( d6_geomod_rockets.GetInt() == 1 && !Q_strnicmp( STRING( gpGlobals->mapname ), "d6_geo", 6 ) ) );
++			( d6_geomod_rockets.GetInt() == 1 && ( AbaddonGeoLive() || !Q_strnicmp( STRING( gpGlobals->mapname ), "d6_geo", 6 ) ) ) );
 +		const AbaddonBoltSpec demolition = {ABADDON_BOLT_ROCKET, 0.f, 112.f, 192.f, 5.f, abaddon::MountRange, 5.f};
 +		const AbaddonBoltSpec &spec = rocket ? demolition : plasma ? plasmaBolt : kinetic;
 +		const int socket = plasma ? 0 : cycle.socket;
