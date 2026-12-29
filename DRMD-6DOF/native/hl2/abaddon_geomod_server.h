@@ -4,6 +4,8 @@
 #include "igamesystem.h"
 #include "entitylist.h"
 #include "abaddon_structure.h"
+#include "hl2/abaddon_geo_cells.h"
+#include "physics_shared.h"
 #include "itempents.h"
 #include "recipientfilter.h"
 #include "IEffects.h"
@@ -21,6 +23,80 @@ public:
     DECLARE_CLASS( CAbaddonGeo, CBaseEntity );
     DECLARE_SERVERCLASS();
     DECLARE_DATADESC();
+
+    CNetworkVar( int, m_facade );
+    CNetworkString( m_compound, abaddon::GeoWire );
+    CPhysCollide *m_compoundHull;
+    CUtlVector<abaddon::GeoCell> m_cells;
+    bool Compound() const { return m_compound.Get()[0]!=0; }
+
+    bool KeyValue( const char *key, const char *value ) OVERRIDE
+    {
+        if ( FStrEq(key,"compound") )
+        {
+            if ( Q_strlen(value)>=abaddon::GeoWire ) return false;
+            Q_strncpy(m_compound.GetForModify(),value,abaddon::GeoWire);
+            return true;
+        }
+        return BaseClass::KeyValue(key,value);
+    }
+    bool TestCollision( const Ray_t &ray, unsigned mask, trace_t &tr ) OVERRIDE
+    {
+        return abaddon::GeoCell::Trace(m_cells.Base(),m_cells.Count(),ray,mask,tr);
+    }
+    bool LoadCells()
+    {
+        m_cells.SetCount(abaddon::GeoCells);
+        int n=abaddon::GeoCell::Decode(m_compound.Get(),m_cells.Base());
+        m_cells.SetCountNonDestructively(n);
+        return n>0;
+    }
+    bool BuildCompound()
+    {
+        if ( !LoadCells() ) return false;
+        CPhysConvex *hulls[abaddon::GeoCells];
+        const Vector origin=GetAbsOrigin();
+        for ( int i=0; i<m_cells.Count(); ++i )
+        {
+            const abaddon::GeoCell &cell=m_cells[i];
+            Vector points[8], *ptrs[8];
+            for ( int k=0; k<8; ++k )
+            {
+                for ( int j=0; j<3; ++j )
+                    points[k][j]=((k&(1<<j)) ? cell.hi[j] : cell.lo[j])-origin[j];
+                ptrs[k]=&points[k];
+            }
+            hulls[i]=physcollision->ConvexFromVerts(ptrs,8);
+            if ( !hulls[i] )
+            {
+                for ( int j=0; j<i; ++j ) physcollision->ConvexFree(hulls[j]);
+                return false;
+            }
+        }
+        m_compoundHull=physcollision->ConvertConvexToCollide(hulls,m_cells.Count());
+        if ( !m_compoundHull ) return false;
+        VPhysicsSetObject(PhysModelCreateCustom(this,m_compoundHull,origin,vec3_angle,"GeoMod",true));
+        AddSolidFlags(FSOLID_CUSTOMRAYTEST|FSOLID_CUSTOMBOXTEST);
+        return VPhysicsGetObject()!=NULL;
+    }
+    void OnRestore() OVERRIDE
+    {
+        BaseClass::OnRestore();
+        if ( Compound() )
+        {
+            if ( VPhysicsGetObject() ) LoadCells();
+            else if ( !BuildCompound() ) Warning("GeoMod: cannot restore compound collision\n");
+        }
+    }
+    void VPhysicsDestroyObject() OVERRIDE
+    {
+        BaseClass::VPhysicsDestroyObject();
+        if ( m_compoundHull )
+        {
+            physcollision->DestroyCollide(m_compoundHull);
+            m_compoundHull=NULL;
+        }
+    }
 
     Vector m_size;
     bool m_placed, m_falling;
@@ -68,8 +144,9 @@ public:
     {
         BaseClass::Spawn();
         Precache();
+        const float limit=m_support==3 ? 32768.f : Compound() ? 8192.f : 4096.f;
         if ( !m_size.IsValid() || m_size.x <= 0 || m_size.y <= 0 || m_size.z <= 0 ||
-             m_size.x > 4096 || m_size.y > 4096 || m_size.z > 4096 )
+             m_size.x > limit || m_size.y > limit || m_size.z > limit )
         {
             UTIL_Remove( this );
             return;
@@ -83,7 +160,11 @@ public:
             AddSolidFlags( FSOLID_NOT_SOLID );
             return;
         }
-        VPhysicsInitStatic();
+        if ( Compound() )
+        {
+            if ( !BuildCompound() ) { Warning("GeoMod: invalid compound\n"); UTIL_Remove(this); return; }
+        }
+        else VPhysicsInitStatic();
         m_takedamage = DAMAGE_EVENTS_ONLY;
     }
     void TraceAttack( const CTakeDamageInfo &info, const Vector &dir, trace_t *tr,
@@ -92,10 +173,14 @@ public:
 
 LINK_ENTITY_TO_CLASS( d6_geomod, CAbaddonGeo );
 IMPLEMENT_SERVERCLASS_ST( CAbaddonGeo, DT_AbaddonGeo )
+    SendPropString( SENDINFO( m_compound ) ),
+    SendPropInt( SENDINFO( m_facade ), 12, SPROP_UNSIGNED ),
     SendPropInt( SENDINFO( m_scars ), 6, SPROP_UNSIGNED ),
     SendPropInt( SENDINFO( m_finish ), 4, SPROP_UNSIGNED ),
 END_SEND_TABLE()
 BEGIN_DATADESC( CAbaddonGeo )
+    DEFINE_ARRAY( m_compound, FIELD_CHARACTER, abaddon::GeoWire ),
+    DEFINE_KEYFIELD( m_facade, FIELD_INTEGER, "facade" ),
     DEFINE_KEYFIELD( m_support, FIELD_INTEGER, "support" ),
     DEFINE_KEYFIELD( m_circuit, FIELD_INTEGER, "circuit" ),
     DEFINE_FIELD( m_scars, FIELD_INTEGER ),
@@ -166,7 +251,7 @@ static void AbaddonCheckStructure()
     while ( (ent = gEntList.FindEntityByClassname(ent,"d6_geomod")) != NULL )
     {
         CAbaddonGeo *part = static_cast<CAbaddonGeo*>(ent);
-        if ( !part->Structural() || part->m_circuit ) continue;
+        if ( !part->Structural() || part->Compound() || part->m_circuit ) continue;
         if ( part->m_finish == 8 )
         {
             if ( part->m_support == 1 ) panes.AddToTail(part);
@@ -236,9 +321,100 @@ class CAbaddonExcavation : public CAutoGameSystemPerFrame
         return true;
     }
 
+    // A compound is immutable. Rebuild only the spatial groups intersected
+    // by this tick. Keep all replacements or leave the original untouched.
+    void Repack( CAbaddonGeo *source, int &total )
+    {
+        CUtlVector<Piece> parts, next;
+        for ( int i=0; i<source->m_cells.Count(); ++i )
+        {
+            const abaddon::GeoCell &c=source->m_cells[i];
+            Piece p={};
+            for ( int j=0; j<3; ++j )
+            {
+                p.bounds.lo[j]=c.lo[j];
+                p.bounds.hi[j]=c.hi[j];
+            }
+            p.finish=c.finish;
+            p.scars=c.scars;
+            p.facade=c.facade;
+            p.original=i;
+            parts.AddToTail(p);
+        }
+        int last=-1;
+        for ( int i=0; i<m_queue.Count(); ++i )
+        {
+            const Hit &hit=m_queue[i];
+            next.RemoveAll();
+            bool changed=false;
+            for ( int j=0; j<parts.Count(); ++j )
+            {
+                abaddon::GeoCut cut;
+                const Piece &p=parts[j];
+                if ( !cut.Carve(p.bounds,hit.point.Base(),hit.radius) ) { next.AddToTail(p); continue; }
+                changed=true;
+                for ( int k=0; k<cut.count; ++k ) next.AddToTail(p.Slice(cut.pieces[k]));
+            }
+            if ( !changed ) continue;
+            const int saved=Compact(next);
+            const int groups=(next.Count()+abaddon::GeoCells-1)/abaddon::GeoCells;
+            if ( total-1+groups>768 || (groups && gEntList.NumberOfEdicts()+groups>=MAX_EDICTS-192) )
+            {
+                ++m_refused;
+                continue;
+            }
+            m_joins+=saved;
+            parts.Swap(next);
+            last=i;
+        }
+        if ( last<0 ) return;
+        CUtlVector<CAbaddonGeo*> made;
+        for ( int i=0; i<parts.Count(); i+=abaddon::GeoCells )
+        {
+            CAbaddonGeo *e=static_cast<CAbaddonGeo*>(CreateEntityByName("d6_geomod"));
+            if ( e )
+            {
+                Vector lo(16384,16384,16384), hi=-lo;
+                char *wire=e->m_compound.GetForModify();
+                for ( int k=i; k<MIN(i+abaddon::GeoCells,parts.Count()); ++k )
+                {
+                    const Piece &p=parts[k];
+                    for ( int j=0; j<3; ++j )
+                    {
+                        lo[j]=MIN(lo[j],p.bounds.lo[j]);
+                        hi[j]=MAX(hi[j],p.bounds.hi[j]);
+                    }
+                    for ( int j=0; j<6; ++j )
+                    {
+                        float x=(j<3 ? p.bounds.lo : p.bounds.hi)[j%3];
+                        Q_snprintf(wire,5,"%04x",32768+(int)(x*2));
+                        wire+=4;
+                    }
+                    Q_snprintf(wire,7,"%x%02x%03x",p.finish,p.scars,p.facade);
+                    wire+=6;
+                }
+                e->SetAbsOrigin((hi+lo)*.5f);
+                e->m_size=hi-lo;
+                if ( DispatchSpawn(e)>=0 && !e->IsMarkedForDeletion() )
+                {
+                    made.AddToTail(e);
+                    continue;
+                }
+                UTIL_Remove(e);
+            }
+            for ( int j=0; j<made.Count(); ++j ) UTIL_Remove(made[j]);
+            ++m_refused;
+            return;
+        }
+        total+=made.Count()-1;
+        source->SetSolid(SOLID_NONE);
+        UTIL_Remove(source);
+        UTIL_Smoke(m_queue[last].point,m_queue[last].radius*.048f,16);
+    }
+
     void Excavate()
     {
-        CUtlVector<CAbaddonGeo *> old, spawned;
+        CUtlVector<CAbaddonGeo *> old, spawned, groups;
         CUtlVector<Piece> plan, next;
         CUtlVector<int> accepted;
         int total = 0, joins = 0;
@@ -252,6 +428,7 @@ class CAbaddonExcavation : public CAutoGameSystemPerFrame
             Piece piece;
             piece.bounds = wall->Bounds();
             if ( !Nearby(piece.bounds) ) continue;
+            if ( wall->Compound() ) { groups.AddToTail(wall); continue; }
             if ( wall->m_finish == 8 )
             {
                 abaddon::GeoCut cut;
@@ -265,6 +442,7 @@ class CAbaddonExcavation : public CAutoGameSystemPerFrame
                 continue;
             }
             piece.finish = wall->m_finish.Get();
+            piece.facade = wall->m_facade.Get();
             piece.support = wall->m_support;
             piece.circuit = wall->m_circuit;
             piece.placed = wall->m_placed;
@@ -272,6 +450,8 @@ class CAbaddonExcavation : public CAutoGameSystemPerFrame
             piece.original = old.AddToTail(wall);
             plan.AddToTail(piece);
         }
+        for ( int g=0; g<groups.Count(); ++g ) Repack(groups[g],total);
+        if ( !old.Count() ) return;
         // Keep prior successful holes even if the next impact cannot be reserved.
         const int freePieces = 768 - total + old.Count();
         const int freeEdicts = MAX_EDICTS - 193 - gEntList.NumberOfEdicts();
@@ -324,6 +504,7 @@ class CAbaddonExcavation : public CAutoGameSystemPerFrame
                 }
                 wall->SetAbsOrigin(center);
                 wall->m_finish = piece.finish;
+                wall->m_facade = piece.facade;
                 wall->m_support = piece.support;
                 wall->m_circuit = piece.circuit;
                 wall->m_placed = piece.placed;

@@ -12,7 +12,49 @@ local offset, scale, center = Vector(0,-1088,-128),Vector(6592,2176,1664),Vector
 local pad = Vector(8,8,8)
 local core = Color(164,158,150)
 
+local offsets, names, facades = nil, "", {}
+local function readFacades()
+    offsets={}
+    local f=file.Open("maps/"..game.GetMap()..".bsp","rb","GAME")
+    if not f then return end
+    f:Seek(8+16*43)
+    local pos, len=f:ReadLong(),f:ReadLong()
+    f:Seek(8+16*44)
+    local index, bytes=f:ReadLong(),f:ReadLong()
+    if pos and len and index and bytes and pos>=1036 and index>=1036 and len>0 and len<=262144
+        and bytes>0 and bytes<=16384 and bytes%4==0 and pos+len<=f:Size() and index+bytes<=f:Size() then
+        f:Seek(pos)
+        names=f:Read(len) or ""
+        f:Seek(index)
+        for i=1,bytes/4 do offsets[i]=f:ReadLong() end
+    end
+    f:Close()
+end
+
+local function facade(id)
+    if not id or id<=0 or id>=4096 then return end
+    if facades[id]~=nil then return facades[id] end
+    facades[id]=false
+    if not offsets then readFacades() end
+    local pos=offsets[id]
+    if not pos or pos<0 then return end
+    local endpos=names:find("\0",pos+1,true)
+    if not endpos or endpos-pos>260 then return end
+    local path=names:sub(pos+1,endpos-1)
+    if path:find("..",1,true) or path:find(":",1,true) then return end
+    local mat=Material(path)
+    local tex=not mat:IsError() and mat:GetTexture("$basetexture")
+    if not tex or tex:IsError() then return end
+    facades[id]=CreateMaterial("abaddon_geo_"..util.CRC(path),"UnlitGeneric",{
+        ["$basetexture"]=tex:GetName(), ["$vertexcolor"]="1", ["$nocull"]="1"})
+    return facades[id]
+end
+
 function ENT:Initialize()
+    self:NetworkVarNotify("GeoPacket", function(ent,_,_,wire)
+        if wire~="" then ent:BuildGeoCells(wire) end
+    end)
+    if self:GetGeoPacket()~="" then self:BuildGeoCells(self:GetGeoPacket()) end
     self:NetworkVarNotify("GeoSize", function(ent, _, _, size)
         ent:SetRenderBounds(size * -0.5 - pad, size * 0.5 + pad)
     end)
@@ -22,7 +64,11 @@ end
 
 -- Match native world-space UVs. Splitting a panel never stretches the rivets.
 function ENT:Draw()
-    if self:GetGeoFinish()~=8 then self:DrawVolume() end
+    if self.GeoCells then
+        for _,cell in ipairs(self.GeoCells) do
+            self:DrawBox(cell.lo,cell.hi,cell.finish,cell.scars,cell.facade)
+        end
+    elseif self:GetGeoFinish()~=8 and self:GetGeoPacket()=="" then self:DrawVolume() end
 end
 
 function ENT:DrawTranslucent()
@@ -33,23 +79,31 @@ function ENT:DrawVolume()
     local half = self:GetGeoSize() * 0.5
     if half.x <= 0 then return end
     local lo, hi = self:GetPos() - half, self:GetPos() + half
-    local tint = colors[self:GetGeoFinish()+1] or colors[1]
-    local f, size = self:GetGeoFinish(),self:GetGeoSize()
+    self:DrawBox(lo,hi,self:GetGeoFinish(),self:GetGeoScars(),self:GetGeoFacade())
+end
+
+function ENT:DrawBox(lo,hi,f,scars,id)
+    local tint = colors[f+1] or colors[1]
+    local size = hi-lo
     local mat = f==8 and "glass" or f==9 and "gate" or (f>=10 and f<=12) and "switch"
         or (f==4 or f==14) and "strata" or "panel"
-    if f==13 then
+    if f==15 then
+        mat="stars"..math.Clamp(id-1,0,5)
+        tint=color_white
+    elseif f==13 then
         local axis = size.x < size.y and 1 or 2
         if size.z < size[axis] then axis = 3 end
         mat = "stars"..((axis-1)*2+(self:GetPos()[axis]>center[axis] and 1 or 0))
     end
-    local scars, count = self:GetGeoScars(), 0
+    local count = 0
+    local original = (mat=="panel" or mat=="strata") and facade(id)
     for i=0,5 do count = count + bit.band(bit.rshift(scars,i),1) end
-    if count<6 then self:DrawFaces(lo,hi,size,f,mat,tint,scars,false,6-count) end
+    if count<6 then self:DrawFaces(lo,hi,size,f,mat,original and color_white or tint,scars,false,6-count,original) end
     if count>0 then self:DrawFaces(lo,hi,size,f,"fracture",core,scars,true,count) end
 end
 
-function ENT:DrawFaces(lo,hi,size,f,mat,tint,scars,broken,count)
-    render.SetMaterial(mats[mat])
+function ENT:DrawFaces(lo,hi,size,f,mat,tint,scars,broken,count,original)
+    render.SetMaterial(original or mats[mat])
     mesh.Begin(MATERIAL_QUADS, count)
     local p = Vector()
     for a = 1, 3 do
@@ -63,7 +117,11 @@ function ENT:DrawFaces(lo,hi,size,f,mat,tint,scars,broken,count)
                     p[v] = ((i >= 2) ~= (side == 1)) and hi[v] or lo[v]
                     mesh.Position(p)
                     local s,t = p[u]/128,p[v]/128
-                    if f==13 then s,t=(p[u]-offset[u])/scale[u],(p[v]-offset[v])/scale[v]
+                    if original then
+                        s = (a==1 and p.y or p.x)*4/math.max(original:Width(),1)
+                        t = -(a==3 and p.y or p.z)*4/math.max(original:Height(),1)
+                    elseif f==15 then s,t=(p[u]-lo[u])/size[u],(p[v]-lo[v])/size[v]
+                    elseif f==13 then s,t=(p[u]-offset[u])/scale[u],(p[v]-offset[v])/scale[v]
                     elseif mat=="switch" or mat=="glass" then s,t=(p[u]-lo[u])/size[u],(hi[v]-p[v])/size[v] end
                     mesh.TexCoord(0, s,t)
                     mesh.Color(tint.r*light, tint.g*light, tint.b*light, 255)

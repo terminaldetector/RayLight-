@@ -12,13 +12,16 @@ local function grid(p) return Vector(snap(p.x), snap(p.y), snap(p.z)) end
 function ENT:KeyValue(key, value)
     if key == "support" then self.GeoRole = tonumber(value)
     elseif key == "circuit" then self.GeoCircuit = tonumber(value)
+    elseif key == "compound" then self.GeoPacked = value
+    elseif key == "facade" then self.GeoSurface = tonumber(value)
     elseif key == "dimensions" then self.GeoDimensions = Vector(value)
     elseif key == "finish" then self.GeoMaterial = tonumber(value) end
 end
 
 function ENT:Initialize()
     local size = self.GeoDimensions
-    if not size or math.min(size.x, size.y, size.z) <= 0 or math.max(size.x, size.y, size.z) > 4096 then
+    local limit = self.GeoRole==3 and 32768 or self.GeoPacked and 8192 or 4096
+    if not size or math.min(size.x, size.y, size.z) <= 0 or math.max(size.x, size.y, size.z) > limit then
         self:Remove()
         return
     end
@@ -26,12 +29,18 @@ function ENT:Initialize()
     self:SetModel("models/drmd/shot_kinetic.mdl")
     self:DrawShadow(false)
     self:SetGeoSize(size)
+    self:SetGeoFacade(self.GeoSurface or 0)
     self:SetGeoScars(self.GeoCutFaces or 0)
     self:SetGeoFinish(math.Clamp(self.GeoMaterial or 0, 0, 15))
     self:SetUseType(SIMPLE_USE)
     if self.GeoRole == 3 then
         self:SetSolid(SOLID_NONE)
         self:SetMoveType(MOVETYPE_NONE)
+        return
+    end
+    if self.GeoPacked then
+        if not self:BuildGeoCells(self.GeoPacked) then self:Remove() return end
+        self:SetGeoPacket(self.GeoPacked)
         return
     end
     self:PhysicsInitBox(size * -0.5, size * 0.5)
@@ -102,6 +111,7 @@ local function spawn(piece)
     e:SetPos(piece.pos)
     e.GeoDimensions, e.GeoMaterial, e.GeoGroup = piece.size, piece.finish, piece.group
     e.GeoRole, e.GeoCircuit = piece.role, piece.circuit
+    e.GeoPacked, e.GeoSurface = piece.compound, piece.facade
     e.GeoCutFaces = piece.scars
     e:Spawn()
     if not IsValid(e) or e:IsMarkedForDeletion() then return end

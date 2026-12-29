@@ -1,6 +1,6 @@
 D6_Supplies={}
 local S=D6_Supplies
-S.Vault=game.GetMap()=="d6_geo_vault" and "d6_geo_vault" or "d6_relay_vault"
+S.Vault=game.GetMap()=="d6_geo_bsp_relay_vault" and game.GetMap() or game.GetMap()=="d6_geo_vault" and "d6_geo_vault" or "d6_relay_vault"
 S.Types={
     battery={name="Энергобанк",color=Color(99,220,232)},
     repair={name="Ремкомплект",color=Color(167,226,134)},

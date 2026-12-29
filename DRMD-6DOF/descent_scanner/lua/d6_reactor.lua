@@ -1,5 +1,5 @@
 D6_Reactor = {
-    RogueMap = "d6_rogue_reactor",
+    RogueMap = game.GetMap()=="d6_geo_bsp_rogue_reactor" and game.GetMap() or "d6_rogue_reactor",
     Cooling = 1,
     Critical = 2,
     Escape = 3,

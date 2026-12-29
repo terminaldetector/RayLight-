@@ -19,6 +19,7 @@ struct GeoPiece
     GeoBox bounds;
     int finish, support, circuit, original, scars;
     bool placed;
+    int facade;
 
     GeoPiece Slice( const GeoBox &box ) const
     {
@@ -37,7 +38,7 @@ struct GeoPiece
     bool Join( const GeoPiece &next, int axis )
     {
         if ( (original >= 0 && next.original >= 0) || circuit || next.circuit ||
-             finish != next.finish || support != next.support || placed != next.placed ||
+             facade != next.facade || finish != next.finish || support != next.support || placed != next.placed ||
              (axis == 2 && support == 2) || bounds.hi[axis] != next.bounds.lo[axis] ||
              next.bounds.hi[axis] - bounds.lo[axis] > 4096.f ) return false;
         for ( int j = 0; j < 3; ++j )

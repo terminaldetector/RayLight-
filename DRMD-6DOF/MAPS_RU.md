@@ -55,6 +55,10 @@
 
 В GMod выберите Sandbox, включите полёт через `6dof_toggle`. В одиночной игре для выдачи ракет есть команда `d6_spawn_weapon weapon_d6_rockets 1`.
 
+## Импорт обычного BSP
+
+Для разрушаемых наружных стен, пола и потолка выберите копию с префиксом `d6_geo_bsp_`. В [инструкции](launcher/GEOMOD_BSP_RU.md) описаны запуск, доступные карты и ограничения. Из каталога `DRMD-6DOF/launcher` можно собрать самостоятельный импортёр командой `go build -o GeoMod-BSP.exe ./cmd/geomod-bsp`. Для сборки копий укажите новый каталог через `-out`. Например, `go run ./cmd/geomod-bsp -batch -out ../descent_scanner/maps ../descent_scanner/maps/d6_relay_vault.bsp` создаст файл в каталоге карт, если он там отсутствует.
+
 ## GeoMod в GMod и native HL2
 
 Запустите `map d6_geomod`. В GMod выберите Sandbox, профиль `d6_profile auto`. Включите полёт через `6dof_toggle` и откройте ракетный огонь. Для проверки на `gm_flatgrass` наведитесь на ровную землю в стороне от игрока и выполните `d6_geomod_wall`. В сетевой игре поставить панель может администратор. Отмена Sandbox убирает и отколотые от неё части. Для native HL2 см. [команды и маршрут](launcher/CAMPAIGN_RU.md#полигон-geomod).

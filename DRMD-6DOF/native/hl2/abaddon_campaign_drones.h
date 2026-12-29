@@ -275,7 +275,8 @@ static const char *const titles[] = { "Swarm", "Enforcer", "Arc", "Hopper", "Spi
 static bool Arena()
 {
     return gpGlobals->maxClients == 1 && ( !Q_stricmp( STRING( gpGlobals->mapname ), "d6_reactor_escape" ) ||
-        FStrEq( STRING( gpGlobals->mapname ), "d6_geo_reactor" ) );
+        FStrEq( STRING( gpGlobals->mapname ), "d6_geo_reactor" ) ||
+        FStrEq( STRING( gpGlobals->mapname ), "d6_geo_bsp_reactor_escape" ) );
 }
 
 static bool Coast()

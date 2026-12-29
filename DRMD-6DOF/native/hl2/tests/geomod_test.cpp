@@ -14,7 +14,7 @@ int main()
 {
     using abaddon::GeoPiece;
     using abaddon::GeoSupport;
-    GeoPiece slab = {{{0,0,0},{64,32,32}}, 1,2,0,0,0,false};
+    GeoPiece slab = {{{0,0,0},{64,32,32}}, 1,2,0,0,0,false,0};
     GeoPiece left = slab.Slice({{0,0,0},{32,32,32}});
     GeoPiece right = slab.Slice({{32,0,0},{64,32,32}});
     assert(left.scars == 2 && right.scars == 1);

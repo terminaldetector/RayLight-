@@ -22,7 +22,7 @@ local function carve(piece, hit, out)
             if lo[j]~=a[j] then scars = bor(scars,shl(1,2*j-2)) end
             if hi[j]~=b[j] then scars = bor(scars,shl(2,2*j-2)) end
         end
-        out[#out+1] = {lo=lo,hi=hi,scars=scars,finish=piece.finish,group=piece.group,
+        out[#out+1] = {lo=lo,hi=hi,scars=scars,facade=piece.facade,finish=piece.finish,group=piece.group,
             role=(piece.role==2 and z0~=a.z) and 1 or piece.role, circuit=piece.circuit}
     end
     for i=1,3 do
@@ -47,14 +47,14 @@ end
 
 local function join(a,b,axis)
     if (a.original and b.original) or a.circuit~=0 or b.circuit~=0 or
-        a.finish~=b.finish or a.role~=b.role or a.group~=b.group or
+        a.facade~=b.facade or a.finish~=b.finish or a.role~=b.role or a.group~=b.group or
         (axis==3 and a.role==2) or a.hi[axis]~=b.lo[axis] or b.hi[axis]-a.lo[axis]>4096 then return end
     for j=1,3 do
         if j~=axis and (a.lo[j]~=b.lo[j] or a.hi[j]~=b.hi[j]) then return end
     end
     local low, high = shl(1,2*axis-2), shl(2,2*axis-2)
     local scars = bor(band(a.scars,b.scars,bit.bnot(low+high)),band(a.scars,low),band(b.scars,high))
-    return {lo=a.lo,hi=b.hi,finish=a.finish,role=a.role,group=a.group,circuit=0,scars=scars}
+    return {lo=a.lo,hi=b.hi,facade=a.facade,finish=a.finish,role=a.role,group=a.group,circuit=0,scars=scars}
 end
 
 local function compact(pieces)
@@ -92,7 +92,61 @@ local function fits(plan, freePieces, freeEdicts)
     return true
 end
 
+-- Repack only a touched cluster. The original collision stays active until
+-- the last replacement has a valid multiconvex, including zero-piece cuts.
+local function repack(e,hits,spawn,stats,total)
+    local plan, last = e.GeoCells, nil
+    for _,hit in ipairs(hits) do
+        local trial, changed = {}, false
+        for _,piece in ipairs(plan) do
+            if carve(piece,hit,trial) then changed = true
+            else trial[#trial+1] = piece end
+        end
+        if changed then
+            local saved = compact(trial)
+            local n = math.ceil(#trial/16)
+            if total-1+n<=768 and (n==0 or ents.GetEdictCount()+n<7800) then
+                plan, last = trial, hit
+                stats.joins = stats.joins+saved
+            else stats.refused = stats.refused+1 end
+        end
+    end
+    if not last then return total end
+    local made = {}
+    for i=1,#plan,16 do
+        local wire = {}
+        local lo, hi = Vector(16384,16384,16384), Vector(-16384,-16384,-16384)
+        for j=i,math.min(i+15,#plan) do
+            local cell = plan[j]
+            local a,b = cell.lo,cell.hi
+            for axis=1,3 do
+                lo[axis]=math.min(lo[axis],a[axis])
+                hi[axis]=math.max(hi[axis],b[axis])
+            end
+            wire[#wire+1]=string.format("%04x%04x%04x%04x%04x%04x%x%02x%03x",
+                a.x*2+32768,a.y*2+32768,a.z*2+32768,b.x*2+32768,b.y*2+32768,b.z*2+32768,
+                cell.finish,cell.scars,cell.facade)
+        end
+        local part = spawn({pos=(lo+hi)*.5,size=hi-lo,role=0,compound=table.concat(wire)})
+        if not part then
+            for _,item in ipairs(made) do item:Remove() end
+            stats.refused=stats.refused+1
+            return total
+        end
+        made[#made+1]=part
+    end
+    e:SetNotSolid(true)
+    e:Remove()
+    local dust=EffectData()
+    dust:SetOrigin(last.point)
+    dust:SetNormal(vector_up)
+    dust:SetScale(last.radius/48)
+    util.Effect("ThumperDust",dust)
+    return total-1+#made
+end
+
 return function(hits, spawn, stats)
+    local groups = {}
     local old, plan, accepted = {}, {}, {}
     local total, joins = 0, 0
     for _,e in ipairs(ents.FindByClass("d6_geomod")) do
@@ -105,7 +159,9 @@ return function(hits, spawn, stats)
                 if nearby(lo,hi,hits) then
                     local piece = {lo=lo,hi=hi,finish=mat,original=e,role=e.GeoRole or 0,
                         group=e.GeoGroup,circuit=e.GeoCircuit or 0,scars=e:GetGeoScars()}
-                    if mat==8 then
+                    piece.facade=e:GetGeoFacade()
+                    if e.GeoCells then groups[#groups+1]=e
+                    elseif mat==8 then
                         for _,hit in ipairs(hits) do
                             if carve(piece,hit) then e:Shatter(); total=total-1; break end
                         end
@@ -117,6 +173,8 @@ return function(hits, spawn, stats)
             end
         end
     end
+    for _,e in ipairs(groups) do total=repack(e,hits,spawn,stats,total) end
+    if #plan==0 then return end
     local freePieces, freeEdicts = 768-total+#plan, 7799-ents.GetEdictCount()
     for _,hit in ipairs(hits) do
         local trial, changed = {}, false

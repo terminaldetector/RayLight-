@@ -1,6 +1,7 @@
 package main
 
 import (
+	"abaddon/launcher/geomodbsp"
 	"bytes"
 	"debug/pe"
 	"encoding/binary"
@@ -58,6 +59,11 @@ func targetMaps(target Target) []mapChoice {
 		{"d6_geo_vault", "GeoMod — Relay Vault"},
 		{"d6_geo_reactor", "GeoMod — Reactor Escape"},
 		{"d6_geomod", "GeoMod — Полигон разрушений"},
+		{"d6_geo_bsp_city17_drain", "BSP • City 17 — канал"},
+		{"d6_geo_bsp_relay_vault", "BSP • Relay Vault — весь уровень"},
+		{"d6_geo_bsp_reactor_escape", "BSP • Reactor Escape — весь уровень"},
+		{"d6_geo_bsp_rogue_reactor", "BSP • Реактор — весь уровень"},
+		{"d6_geo_bsp_native_flightlab", "BSP • Flight Lab — весь уровень"},
 	}
 	if target == TargetHL2Campaign {
 		starts := []mapChoice{
@@ -94,6 +100,9 @@ func targetMaps(target Target) []mapChoice {
 }
 
 func targetAllowsMap(target Target, name string) bool {
+	if (target == TargetGMod || target == TargetHL2Campaign || target == TargetHL2Native) && geomodbsp.IsMap(name) {
+		return true
+	}
 	for _, choice := range targetMaps(target) {
 		if choice.name == name {
 			return true

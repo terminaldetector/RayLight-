@@ -392,12 +392,14 @@ class CAbaddonReactorArena : public CAutoGameSystem
 public:
     virtual void LevelInitPreEntity()
     {
-        if ( Q_stricmp( STRING( gpGlobals->mapname ), "d6_rogue_reactor" ) ) return;
+        if ( Q_stricmp( STRING( gpGlobals->mapname ), "d6_rogue_reactor" ) &&
+             Q_stricmp( STRING( gpGlobals->mapname ), "d6_geo_bsp_rogue_reactor" ) ) return;
         UTIL_PrecacheOther( "abaddon_reactor_core" );
     }
     virtual void LevelInitPostEntity()
     {
-        if ( Q_stricmp( STRING( gpGlobals->mapname ), "d6_rogue_reactor" ) ) return;
+        if ( Q_stricmp( STRING( gpGlobals->mapname ), "d6_rogue_reactor" ) &&
+             Q_stricmp( STRING( gpGlobals->mapname ), "d6_geo_bsp_rogue_reactor" ) ) return;
         if ( gEntList.FindEntityByClassname( NULL, "abaddon_reactor_core" ) ) return;
         CBaseEntity *center = gEntList.FindEntityByName( NULL, "d6_reactor_center" );
         CBaseEntity *exit = gEntList.FindEntityByName( NULL, "d6_reactor_escape_goal" );

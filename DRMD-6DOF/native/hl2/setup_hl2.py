@@ -12,6 +12,7 @@ import tempfile
 
 HERE = Path(__file__).resolve().parent
 HEADERS = {
+    "abaddon_geo_cells.h": "src/game/shared/hl2/abaddon_geo_cells.h",
     "abaddon_world.h": "src/game/server/hl2/abaddon_world.h",
     "abaddon_structure.h": "src/game/server/hl2/abaddon_structure.h",
     "abaddon_geomod_cut.h": "src/game/server/hl2/abaddon_geomod_cut.h",
@@ -90,7 +91,9 @@ def patch_sdk(sdk, check_only):
 
 # Compiled Source models used by the native factories and cockpit. Derive their
 # material slots from the studio header so a paint/skin change follows the model.
-ARENA_MAPS = ("d6_geo_world", "d6_geo_depths", "d6_geo_orbit", "d6_geo_vault", "d6_geo_reactor",
+ARENA_MAPS = ("d6_geo_bsp_city17_drain", "d6_geo_bsp_relay_vault", "d6_geo_bsp_native_flightlab",
+              "d6_geo_bsp_reactor_escape", "d6_geo_bsp_rogue_reactor", "d6_geo_world", "d6_geo_depths",
+              "d6_geo_orbit", "d6_geo_vault", "d6_geo_reactor",
               "d6_geomod", "d6_rogue_reactor", "d6_reactor_escape")
 NATIVE_MODELS = (
     "shot_kinetic", "shot_arcpulse", "mine_plasma", "mine_gravity", "supply",

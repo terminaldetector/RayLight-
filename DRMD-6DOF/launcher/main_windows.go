@@ -2,8 +2,8 @@
 
 package main
 
-// A native Windows launcher. Only the Go standard library and Windows APIs are
-// required; Steam supplies the game clients. No elevated process is requested.
+// Native Windows launcher. The BSP decoder is linked into the executable.
+// Steam supplies the game clients. No elevated process is requested.
 import (
 	"encoding/json"
 	"fmt"
@@ -70,6 +70,7 @@ const (
 	idDiagnostics  = 206
 	idUpdate       = 207
 	idRelease      = 208
+	idGeoBSP       = 209
 	wmFinished     = 0x8001
 )
 
@@ -213,6 +214,11 @@ func setTargetControls() {
 	}
 	showWindow := user32.NewProc("ShowWindow")
 	showWindow.Call(controls[idMaterial], showMaterial)
+	var allowGeo uintptr
+	if selectedTarget() != TargetHL2 {
+		allowGeo = 1
+	}
+	user32.NewProc("EnableWindow").Call(controls[idGeoBSP], allowGeo)
 	var showUpdate, showRelease uintptr
 	if campaign {
 		showUpdate = 5
@@ -514,9 +520,18 @@ func action(id int) {
 			return
 		}
 	}
+	var bspSource string
+	if id == idGeoBSP {
+		bspSource = chooseGeoBSP(i)
+		if bspSource == "" {
+			return
+		}
+	}
 	o := selectedOptions()
 	setBusy(true)
-	if id == idUpdate {
+	if id == idGeoBSP {
+		status("Создаю разрушаемую копию карты в папке мода…")
+	} else if id == idUpdate {
 		status("Проверка выпусков Abaddon на GitHub, включая бета-версии. Новая сборка будет установлена после проверки SHA-256.")
 	} else {
 		status("Проверка пакета и выбранной установки…")
@@ -525,6 +540,8 @@ func action(id int) {
 		var msg, updated string
 		var err error
 		switch id {
+		case idGeoBSP:
+			o.Map, msg, err = importGeoBSP(i, bspSource)
 		case idUpdate:
 			msg, updated, err = updateCampaign(updateClient(), i, filepath.Join(prefsDir(), "updates"), activeGame)
 		case idInstall, idInstallRun:
@@ -542,7 +559,7 @@ func action(id int) {
 		case idRun:
 			msg = "Запуск установленной копии."
 		}
-		if err == nil && (id == idRun || id == idInstallRun) {
+		if err == nil && (id == idRun || id == idInstallRun || id == idGeoBSP) {
 			var executable string
 			var args []string
 			executable, args, err = ConfigureLaunch(i, o)
@@ -590,7 +607,7 @@ func wndProc(hwnd uintptr, msg uint32, w, l uintptr) uintptr {
 			case idBrowse, idBrowseNative:
 				browse(id)
 				refreshNativeAvailability()
-			case idInstallRun, idInstall, idRun, idRollback, idOpen, idDiagnostics, idUpdate, idRelease:
+			case idInstallRun, idInstall, idRun, idRollback, idOpen, idDiagnostics, idUpdate, idRelease, idGeoBSP:
 				action(id)
 			}
 		}
@@ -685,9 +702,10 @@ func buildUI() error {
 	control("BUTTON", "Установить и запустить", idInstallRun, 20, 370, 285, 36, 0x00010001)
 	control("BUTTON", "Только установить", idInstall, 318, 370, 215, 36, 0x00010000)
 	control("BUTTON", "Запустить", idRun, 546, 370, 214, 36, 0x00010000)
-	control("BUTTON", "Откатить установку", idRollback, 20, 417, 240, 32, 0x00010000)
-	control("BUTTON", "Папка игры", idOpen, 273, 417, 240, 32, 0x00010000)
-	control("BUTTON", "Диагностика", idDiagnostics, 526, 417, 234, 32, 0x00010000)
+	control("BUTTON", "Откатить установку", idRollback, 20, 417, 208, 32, 0x00010000)
+	control("BUTTON", "Папка игры", idOpen, 238, 417, 148, 32, 0x00010000)
+	control("BUTTON", "Диагностика", idDiagnostics, 396, 417, 152, 32, 0x00010000)
+	control("BUTTON", "BSP → GeoMod и запуск", idGeoBSP, 558, 417, 202, 32, 0x00010000)
 	control("EDIT", "", idStatus, 20, 465, 740, 130, 0x00800000|0x00200000|0x00000804|0x00000040)
 	switch prefs.Target {
 	case TargetHL2:

@@ -123,6 +123,16 @@ def read_campaign_archive(path, revision):
     return payload, info
 
 
+def geomod_files(args, repo):
+    launcher = repo / "DRMD-6DOF/launcher"
+    with tempfile.TemporaryDirectory() as directory:
+        exe = Path(directory) / "GeoMod-BSP.exe"
+        run(args.go, "build", "-trimpath", "-ldflags=-s -w", "-o", str(exe), "./cmd/geomod-bsp",
+            cwd=launcher, env=dict(os.environ, GOOS="windows", GOARCH="amd64", CGO_ENABLED="0"))
+        return {"GeoMod-BSP.exe": exe.read_bytes(), "XZ_LICENSE.txt": (launcher / "XZ_LICENSE.txt").read_bytes(),
+                "GEOMOD_BSP_RU.md": (launcher / "GEOMOD_BSP_RU.md").read_bytes()}
+
+
 def package_campaign(args, repo, revision):
     payload, build = read_campaign_archive(args.campaign_archive, revision)
     payload["cfg/abaddon_campaign_controls.cfg"] = (
@@ -144,6 +154,7 @@ def package_campaign(args, repo, revision):
                     "launcher_go": go_version, "native_build": build,
                     "native_artifact_sha256": sha256(args.campaign_archive)}
     files = {f"{mod}/{path}": data for path, data in payload.items()}
+    files.update(geomod_files(args, repo))
     files["AbaddonLauncher.exe"] = args.launcher_exe.read_bytes()
     files["GO_LICENSE.txt"] = (Path(run(args.go, "env", "GOROOT")) / "LICENSE").read_bytes()
     files["Start HL2 Campaign.cmd"] = b'@echo off\r\nstart "" "%~dp0AbaddonLauncher.exe" --profile campaign\r\n'
@@ -245,6 +256,8 @@ def main():
                 sums.append(f"{digest}  {name}")
                 return digest
 
+            for path, content in geomod_files(args, repo).items():
+                add(path, content)
             for path, mode, object_id in tracked:
                 if args.runtime_only and path not in planned and not path.startswith((payload_root + "/", "DRMD-6DOF/native/hl2/", "DRMD-6DOF/swep_construction_kit/")):
                     continue

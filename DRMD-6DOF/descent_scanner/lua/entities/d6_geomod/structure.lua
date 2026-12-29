@@ -20,7 +20,7 @@ end
 return function()
     local parts, panes = {}, {}
     for _,e in ipairs(ents.FindByClass("d6_geomod")) do
-        if not e:IsMarkedForDeletion() and not e.Falling and e.GeoRole ~= 3
+        if not e:IsMarkedForDeletion() and not e.Falling and not e.GeoCells and e.GeoRole ~= 3
             and (e.GeoCircuit or 0) == 0 then
             local half, pos = e:GetGeoSize()*.5, e:GetPos()
             local item = {lo=pos-half, hi=pos+half, fixed=e.GeoRole~=1, ent=e}
